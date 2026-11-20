@@ -1,0 +1,32 @@
+#!/bin/sh
+#
+# Print an HTTP Authorization header, as JSON, for the GitHub MCP server.
+#
+# Claude Code runs this as the server's `headersHelper` from the session's
+# project directory. 1Password's gh Shell Plugin picks the PAT from the nearest
+# `.op/plugins/gh.json`, so each project gets its own token.
+#
+# Usage: op-gh-mcp-headers
+
+set -eu
+
+op_bin="$(command -v op 2>/dev/null || true)"
+for candidate in /opt/homebrew/bin/op /usr/local/bin/op; do
+  [ -n "$op_bin" ] && break
+  [ -x "$candidate" ] && op_bin="$candidate"
+done
+
+if [ -z "$op_bin" ]; then
+  echo "op-gh-mcp-headers: 1Password CLI (op) not found" >&2
+  exit 1
+fi
+
+# op warns about unsupported shells when SHELL is unset or unusual.
+token="$(SHELL="${SHELL:-/bin/zsh}" "$op_bin" plugin run -- gh auth token 2>/dev/null)"
+
+if [ -z "$token" ]; then
+  echo "op-gh-mcp-headers: no GitHub token from 1Password for $(pwd)" >&2
+  exit 1
+fi
+
+printf '{"Authorization":"Bearer %s"}\n' "$token"

@@ -40,22 +40,16 @@ brew bundle
 
 ## 🪝 Git hooks
 
-`.git_template/hooks` holds hooks that `git` copies into a repo's `.git/hooks`
-whenever you `git init` or `git clone` (via `init.templateDir` in `.gitconfig`).
-They mostly keep a `ctags` index fresh and run `bundle` after a checkout that
-touches the `Gemfile`.
+`.git_template/hooks` holds hooks that `git` copies into a repo's `.git/hooks` whenever you `git init` or `git clone` (via `init.templateDir` in `.gitconfig`).
+They mostly keep a `ctags` index fresh and run `bundle` after a checkout that touches the `Gemfile`.
 
-The hooks resolve paths with `git rev-parse --git-path …` rather than hardcoding
-`.git/…`, so they also work inside a linked worktree — where `.git` is a file, not
-a directory. `post-checkout` additionally copies untracked, per-worktree local
-files (`.env.local`, `.env.test.local`, `.env.development.local`) from the main
-worktree when `git worktree add` creates a new tree.
+The hooks resolve paths with `git rev-parse --git-path …` rather than hardcoding `.git/…`, so they also work inside a linked worktree — where `.git` is a file, not a directory.
+`post-checkout` additionally copies untracked, per-worktree local files (`.env.local`, `.env.test.local`, `.env.development.local`) from the main worktree when `git worktree add` creates a new tree.
 
 ### Refreshing existing repos
 
-`init.templateDir` only applies at init/clone time and never overwrites hooks that
-already exist, so repos you already have won't pick up hook changes. `refresh-git-hooks`
-syncs the current template hooks into them:
+`init.templateDir` only applies at init/clone time and never overwrites hooks that already exist, so repos you already have won't pick up hook changes.
+`refresh-git-hooks` syncs the current template hooks into them:
 
 ```bash
 refresh-git-hooks              # dry run against the current dir
@@ -63,6 +57,11 @@ refresh-git-hooks ~/code       # dry run against a specific root (recurses)
 refresh-git-hooks --apply      # actually write the changes
 ```
 
-It backs up anything it replaces to `<name>.pre-refresh`, leaves foreign hooks
-(Husky, lefthook, overcommit, …) alone unless given `--force`, and skips
-nested/vendored repos (submodules, Vim-Plug plugins, …).
+It backs up anything it replaces to `<name>.pre-refresh`, leaves foreign hooks (Husky, lefthook, overcommit, …) alone unless given `--force`, and skips nested/vendored repos (submodules, Vim-Plug plugins, …).
+
+## 🤖 Claude Code GitHub MCP
+
+`rake install` registers a user-scope `github` MCP server for Claude Code and disables the GitHub plugin's version, which needs a static `GITHUB_PERSONAL_ACCESS_TOKEN`.
+The new server gets its `Authorization` header from `bin/op-gh-mcp-headers`, which asks 1Password's `gh` Shell Plugin for a token.
+Claude Code runs the helper from the session's project directory, so the nearest `.op/plugins/gh.json` picks the PAT, just as it does for `gh`.
+The step is skipped when `claude` or `op` isn't installed.

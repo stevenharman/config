@@ -36,6 +36,7 @@ LINKABLES = %w[
   .zshenv
   .zshrc
   Brewfile
+  bin/op-gh-mcp-headers
   bin/refresh-git-hooks
 ].freeze
 

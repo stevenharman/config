@@ -1,3 +1,4 @@
+require "json"
 require "pathname"
 
 module Setup
@@ -11,6 +12,7 @@ module Setup
     )
 
     GitSigning.configure(home_dir: home_dir)
+    ClaudeGithubMcp.configure(home_dir: home_dir)
   end
 
   def self.uninstall(linkables:, home_dir:)
@@ -252,6 +254,49 @@ module Setup
 
     def remove_config
       config_path.delete if config_path.exist?
+    end
+  end
+
+  # Registers a user-scope `github` MCP server for Claude Code whose auth header
+  # comes from 1Password (via `bin/op-gh-mcp-headers`), and disables the GitHub
+  # plugin's server, which expects a static GITHUB_PERSONAL_ACCESS_TOKEN.
+  class ClaudeGithubMcp
+    SERVER_NAME = "github"
+    SERVER_URL = "https://api.githubcopilot.com/mcp/"
+    PLUGIN = "github@claude-plugins-official"
+
+    def self.configure(home_dir:)
+      new(home_dir: home_dir).configure
+    end
+
+    def initialize(home_dir:)
+      @helper = Pathname(home_dir).join("bin", "op-gh-mcp-headers")
+    end
+
+    def configure
+      unless installed?("claude") && installed?("op")
+        puts "ℹ️  claude or op not found; skipping Claude Code GitHub MCP setup"
+        return
+      end
+
+      config = {type: "http", url: SERVER_URL, headersHelper: helper.to_s}
+
+      system("claude", "mcp", "remove", "-s", "user", SERVER_NAME, out: File::NULL, err: File::NULL)
+      if system("claude", "mcp", "add-json", "-s", "user", SERVER_NAME, JSON.generate(config), out: File::NULL)
+        puts "✅ Claude Code GitHub MCP gets its token from 1Password (#{helper})"
+      else
+        puts "⚠️  Could not register the Claude Code GitHub MCP server"
+      end
+
+      system("claude", "plugin", "disable", "-s", "user", PLUGIN, out: File::NULL, err: File::NULL)
+    end
+
+    private
+
+    attr_reader :helper
+
+    def installed?(binary)
+      system("which #{binary} > /dev/null 2>&1")
     end
   end
 end
