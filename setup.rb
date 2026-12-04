@@ -553,19 +553,25 @@ module Setup
 
       config = {type: "http", url: SERVER_URL, headersHelper: helper.to_s}
 
-      system("claude", "mcp", "remove", "-s", "user", SERVER_NAME, out: File::NULL, err: File::NULL)
-      if system("claude", "mcp", "add-json", "-s", "user", SERVER_NAME, JSON.generate(config), out: File::NULL)
+      claude("mcp", "remove", "-s", "user", SERVER_NAME, err: File::NULL)
+      if claude("mcp", "add-json", "-s", "user", SERVER_NAME, JSON.generate(config))
         puts "✅ Claude Code GitHub MCP gets its token from 1Password (#{helper})"
       else
         puts "⚠️  Could not register the Claude Code GitHub MCP server"
       end
 
-      system("claude", "plugin", "disable", "-s", "user", PLUGIN, out: File::NULL, err: File::NULL)
+      claude("plugin", "disable", "-s", "user", PLUGIN, err: File::NULL)
     end
 
     private
 
     attr_reader :helper
+
+    # Stdin is /dev/null: under bootstrap it's /dev/tty, which Claude Code
+    # can't watch (it crashes with "EINVAL: invalid argument, kqueue").
+    def claude(*args, **options)
+      system("claude", *args, in: File::NULL, out: File::NULL, **options)
+    end
 
     def installed?(binary)
       system("which #{binary} > /dev/null 2>&1")
