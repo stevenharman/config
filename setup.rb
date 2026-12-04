@@ -222,7 +222,7 @@ module Setup
         target = home_dir.join(linkable)
         dotfile = working_dir.join(linkable)
 
-        next if target.symlink? && target.readlink == dotfile
+        next if already_linked?(target, dotfile)
 
         if target.exist? || target.symlink?
           unless skip_all || overwrite_all || backup_all
@@ -261,6 +261,15 @@ module Setup
 
     attr_reader :home_dir, :working_dir
     attr_accessor :overwrite_all
+
+    private
+
+    # Linked directly, or reached through a linked parent directory (e.g. ~/.bundle -> repo/.bundle).
+    def already_linked?(target, dotfile)
+      return true if target.symlink? && target.readlink == dotfile
+
+      target.exist? && dotfile.exist? && target.realpath == dotfile.realpath
+    end
   end
 
   # macOS preferences. Writes only what differs, and restarts each affected

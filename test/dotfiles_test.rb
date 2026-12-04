@@ -27,6 +27,18 @@ class DotfilesTest < Minitest::Test
     assert_equal @working.join(".vimrc"), @home.join(".vimrc").readlink
   end
 
+  def test_skips_file_reached_through_a_linked_parent_dir_without_prompting
+    @working.join(".bundle").mkpath
+    @working.join(".bundle/config").write("BUNDLE_JOBS: 4\n")
+    @home.join(".bundle").make_symlink(@working.join(".bundle"))
+    $stdin = ExplodingInput.new
+
+    link(".bundle/config")
+
+    assert @home.join(".bundle").symlink?
+    refute @working.join(".bundle/config").symlink?
+  end
+
   def test_still_prompts_for_real_conflict
     @home.join(".vimrc").write("mine\n")
     $stdin = StringIO.new("s\n")
