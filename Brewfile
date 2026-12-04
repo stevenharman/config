@@ -45,6 +45,8 @@ if OS.mac?
 
   cask "1password"
   cask "1password-cli"
+  cask "alfred"
+  cask "backblaze" # Opens its own installer; finish there.
   cask "dash"
   cask "dropbox" # Some app settings sync through Dropbox.
   cask "firefox"
@@ -54,6 +56,7 @@ if OS.mac?
   cask "macvim-app"
   cask "mimestream"
   cask "postico"
+  cask "signal"
   cask "slack"
   cask "xnapper"
 end
