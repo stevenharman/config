@@ -12,6 +12,9 @@ module Setup
       working_dir: working_dir, overwrite_all: overwrite_all
     )
 
+    MacOSDefaults.new.apply
+    CapsLockToControl.new(home_dir: home_dir).apply
+
     GitSigning.configure(home_dir: home_dir)
     ClaudeGithubMcp.configure(home_dir: home_dir)
   end
@@ -22,8 +25,8 @@ module Setup
 
   # Runs commands as argv arrays (never through a shell), so they can be faked in tests.
   class Shell
-    def run(*cmd)
-      system(*cmd) || false
+    def run(*cmd, **options)
+      system(*cmd, **options) || false
     end
 
     def capture(*cmd)
@@ -257,6 +260,111 @@ module Setup
 
     attr_reader :home_dir, :working_dir
     attr_accessor :overwrite_all
+  end
+
+  # macOS preferences. Writes only what differs, and restarts each affected
+  # process at most once, so a rerun on a configured Mac does nothing.
+  class MacOSDefaults
+    Setting = Data.define(:domain, :key, :type, :value, :restart) do
+      # How `defaults read` prints the value: bools come back as 1 or 0.
+      def as_read = (type == "-bool") ? (value ? "1" : "0") : value.to_s
+
+      def as_written = value.to_s
+    end
+
+    SETTINGS = [
+      Setting.new(domain: "com.apple.dock", key: "autohide", type: "-bool", value: true, restart: "Dock"),
+      Setting.new(domain: "com.apple.dock", key: "tilesize", type: "-int", value: 48, restart: "Dock"),
+      Setting.new(domain: "com.apple.dock", key: "magnification", type: "-bool", value: true, restart: "Dock"),
+      Setting.new(domain: "com.apple.dock", key: "largesize", type: "-int", value: 128, restart: "Dock"),
+    ].freeze
+
+    def initialize(host: RbConfig::CONFIG["host"], shell: Shell.new, settings: SETTINGS)
+      @mac_os = String(host).downcase.include?("darwin")
+      @shell = shell
+      @settings = settings
+    end
+
+    def apply
+      return unless @mac_os
+
+      changed = @settings.reject { |setting| current(setting) == setting.as_read }
+      changed.each do |setting|
+        @shell.run("defaults", "write", setting.domain, setting.key, setting.type, setting.as_written)
+      end
+      changed.filter_map(&:restart).uniq.each { |process| @shell.run("killall", process) }
+
+      dark_mode
+    end
+
+    private
+
+    def current(setting)
+      @shell.capture("defaults", "read", setting.domain, setting.key).strip
+    end
+
+    # System Events switches immediately; `defaults write` alone waits for the next login.
+    def dark_mode
+      return if @shell.capture("defaults", "read", "-g", "AppleInterfaceStyle").strip == "Dark"
+
+      @shell.run("osascript", "-e",
+        'tell application "System Events" to tell appearance preferences to set dark mode to true')
+    end
+  end
+
+  # Caps Lock acts as Control on every keyboard. hidutil applies it now; a
+  # LaunchAgent reapplies it at login, since hidutil mappings don't survive a reboot.
+  class CapsLockToControl
+    LABEL = "com.stevenharman.capslock-to-control"
+    CAPS_LOCK = 0x700000039
+    LEFT_CONTROL = 0x7000000E0
+    MAPPING = JSON.generate(
+      UserKeyMapping: [{HIDKeyboardModifierMappingSrc: CAPS_LOCK, HIDKeyboardModifierMappingDst: LEFT_CONTROL}]
+    )
+    COMMAND = ["/usr/bin/hidutil", "property", "--set", MAPPING].freeze
+
+    def initialize(home_dir:, host: RbConfig::CONFIG["host"], shell: Shell.new)
+      @plist = Pathname(home_dir).join("Library", "LaunchAgents", "#{LABEL}.plist")
+      @mac_os = String(host).downcase.include?("darwin")
+      @shell = shell
+    end
+
+    def apply
+      return unless @mac_os
+
+      @shell.run(*COMMAND, out: File::NULL)
+      install_launch_agent unless @plist.exist? && @plist.read == launch_agent
+    end
+
+    private
+
+    def install_launch_agent
+      @plist.dirname.mkpath
+      @plist.write(launch_agent)
+      domain = "gui/#{Process.uid}"
+      @shell.run("launchctl", "bootout", domain, @plist.to_s, err: File::NULL)
+      @shell.run("launchctl", "bootstrap", domain, @plist.to_s)
+    end
+
+    def launch_agent
+      arguments = COMMAND.map { |arg| "      <string>#{arg}</string>" }.join("\n")
+      <<~PLIST
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0">
+        <dict>
+          <key>Label</key>
+          <string>#{LABEL}</string>
+          <key>ProgramArguments</key>
+          <array>
+        #{arguments}
+          </array>
+          <key>RunAtLoad</key>
+          <true/>
+        </dict>
+        </plist>
+      PLIST
+    end
   end
 
   class GitSigning

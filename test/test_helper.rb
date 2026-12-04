@@ -18,7 +18,7 @@ class FakeShell
     self
   end
 
-  def run(*cmd)
+  def run(*cmd, **_options)
     @commands << cmd
     stubbed = lookup(cmd)
     stubbed ? stubbed[1] : true
