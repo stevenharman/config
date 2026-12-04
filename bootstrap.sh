@@ -1,0 +1,213 @@
+#!/usr/bin/env bash
+#
+# Sets up a brand-new Mac. Paste this into Terminal:
+#
+#   curl -fsSL https://raw.githubusercontent.com/stevenharman/config/main/bootstrap.sh | bash
+#
+# What it does, skipping anything already done:
+#
+#   1. Offers to rename the Mac.
+#   2. Installs Homebrew (and with it, the Xcode Command Line Tools).
+#   3. Clones github.com/stevenharman/config into ~/code/stevenharman/config.
+#   4. Installs everything in its Brewfile.
+#   5. Waits for you to sign in to 1Password and turn on its SSH agent and CLI.
+#   6. Finds or creates this Mac's GitHub SSH key in 1Password, named
+#      "GitHub [<Machine Name>]", and adds it to your GitHub account.
+#   7. Runs `rake install` (dotfiles, macOS settings, and the rest).
+#   8. Switches the clone to SSH, so you can push.
+#
+# Safe to run again. To apply later changes, run `rake install` in the repo.
+#
+# Every prompt reads from /dev/tty, because under `curl | bash` stdin is this
+# script. Everything lives in functions and `main` runs last, so a partial
+# download can't run half a script.
+
+set -euo pipefail
+
+REPO="${HOME}/code/stevenharman/config"
+REPO_HTTPS="https://github.com/stevenharman/config.git"
+REPO_SSH="git@github.com:stevenharman/config.git"
+GITHUB_KEY="${HOME}/.ssh/github_id_ed25519.pub"
+
+step() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
+note() { printf '    %s\n' "$*"; }
+
+# "Steven's MacBook Pro" -> "stevens-macbook-pro": what LocalHostName allows.
+dns_safe_name() {
+  printf '%s' "$1" |
+    tr '[:upper:]' '[:lower:]' |
+    tr ' ' '-' |
+    LC_ALL=C tr -cd 'a-z0-9-' |
+    tr -s '-' |
+    sed -E 's/^-+//; s/-+$//'
+}
+
+# "boulevardier" -> "Boulevardier"
+display_name() {
+  printf '%s%s' "$(printf '%s' "${1:0:1}" | tr '[:lower:]' '[:upper:]')" "${1:1}"
+}
+
+# The 1Password item (and GitHub key) title for a machine name.
+key_title() {
+  printf 'GitHub [%s]' "$(display_name "$1")"
+}
+
+# True when two public keys match by type and key, ignoring any trailing comment.
+same_key() {
+  local a b
+  a="$(awk '{print $1, $2}' <<<"$1")"
+  b="$(awk '{print $1, $2}' <<<"$2")"
+  [[ -n "$a" && "$a" == "$b" ]]
+}
+
+rename_mac() {
+  local current name
+  current="$(scutil --get ComputerName)"
+  step "This Mac is named \"${current}\""
+  read -r -p "    New name, or press Return to keep it: " name </dev/tty
+
+  if [[ -z "$name" || "$name" == "$current" ]]; then
+    note "Keeping \"${current}\""
+    return
+  fi
+
+  sudo scutil --set ComputerName "$name"
+  sudo scutil --set LocalHostName "$(dns_safe_name "$name")"
+  note "Renamed to \"${name}\" ($(dns_safe_name "$name").local)"
+}
+
+install_homebrew() {
+  local brew_bin
+  for brew_bin in /opt/homebrew/bin/brew /usr/local/bin/brew; do
+    [[ -x "$brew_bin" ]] && break
+  done
+
+  if [[ ! -x "$brew_bin" ]]; then
+    step "Installing Homebrew"
+    /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)" </dev/tty
+    brew_bin=/opt/homebrew/bin/brew
+    [[ -x "$brew_bin" ]] || brew_bin=/usr/local/bin/brew
+  fi
+
+  eval "$("$brew_bin" shellenv)"
+}
+
+clone_config() {
+  if [[ -d "${REPO}/.git" ]]; then
+    note "config is already at ${REPO}; leaving it as is"
+    return
+  fi
+
+  step "Cloning config into ${REPO}"
+  mkdir -p "$(dirname "$REPO")"
+  git clone "$REPO_HTTPS" "$REPO"
+}
+
+bundle_apps() {
+  step "Installing apps and tools from the Brewfile"
+  brew bundle --no-upgrade --file "${REPO}/Brewfile"
+}
+
+wait_for_1password() {
+  until op vault list >/dev/null 2>&1; do
+    step "Set up 1Password"
+    note "1. Open 1Password and sign in."
+    note "2. Settings → Developer: turn on \"Use the SSH agent\" and \"Integrate with 1Password CLI\"."
+    read -r -p "    Press Return when that's done... " _ </dev/tty
+  done
+  note "1Password CLI is connected ✅"
+}
+
+ensure_github_key() {
+  local title count public_key
+  title="$(key_title "$(scutil --get ComputerName)")"
+  step "Making sure 1Password has this Mac's GitHub key, \"${title}\""
+
+  count="$(op item list --categories "SSH Key" --format json |
+    jq --arg title "$title" '[.[] | select(.title == $title)] | length')"
+
+  case "$count" in
+    0)
+      op item create --category "SSH Key" --title "$title" --ssh-generate-key ed25519 >/dev/null
+      note "Created it"
+      ;;
+    1) note "Found it" ;;
+    *)
+      echo "1Password has ${count} items titled \"${title}\". Delete the extras and run this again." >&2
+      exit 1
+      ;;
+  esac
+
+  public_key="$(op item get "$title" --fields "public key")"
+
+  mkdir -p "$(dirname "$GITHUB_KEY")"
+  chmod 700 "$(dirname "$GITHUB_KEY")"
+  if [[ ! -f "$GITHUB_KEY" ]] || ! same_key "$(cat "$GITHUB_KEY")" "$public_key"; then
+    printf '%s\n' "$public_key" >"$GITHUB_KEY"
+    note "Wrote ${GITHUB_KEY}"
+  fi
+}
+
+ensure_gh_auth() {
+  if ! gh auth status --hostname github.com >/dev/null 2>&1; then
+    step "Logging in to GitHub"
+    gh auth login --hostname github.com --git-protocol ssh --web --skip-ssh-key \
+      --scopes admin:public_key </dev/tty
+  elif ! gh auth status --hostname github.com 2>&1 | grep -q 'admin:public_key'; then
+    step "Letting gh manage your SSH keys"
+    gh auth refresh --hostname github.com --scopes admin:public_key </dev/tty
+  fi
+}
+
+register_github_key() {
+  local title key_body
+  title="$(key_title "$(scutil --get ComputerName)")"
+  key_body="$(awk '{print $2}' "$GITHUB_KEY")"
+
+  if gh api user/keys --jq '.[].key' | grep -qF "$key_body"; then
+    note "GitHub already has \"${title}\" ✅"
+    return
+  fi
+
+  step "Adding \"${title}\" to GitHub"
+  gh ssh-key add "$GITHUB_KEY" --title "$title" --type authentication
+}
+
+run_setup() {
+  step "Running rake install"
+  (cd "$REPO" && "$(brew --prefix)/opt/ruby/bin/rake" install </dev/tty)
+}
+
+switch_origin_to_ssh() {
+  local output
+  if [[ "$(git -C "$REPO" remote get-url origin)" == "$REPO_SSH" ]]; then
+    return
+  fi
+
+  output="$(ssh -T -o BatchMode=yes -o StrictHostKeyChecking=accept-new git@github.com 2>&1 || true)"
+  if [[ "$output" == *"successfully authenticated"* ]]; then
+    git -C "$REPO" remote set-url origin "$REPO_SSH"
+    note "config now pushes over SSH ✅"
+  else
+    note "SSH to GitHub isn't working yet, so config still uses HTTPS. Once it is, run:"
+    note "  git -C ${REPO} remote set-url origin ${REPO_SSH}"
+  fi
+}
+
+main() {
+  rename_mac
+  install_homebrew
+  clone_config
+  bundle_apps
+  wait_for_1password
+  ensure_github_key
+  ensure_gh_auth
+  register_github_key
+  run_setup # Before the SSH switch: it links common_config, which SSH to GitHub needs.
+  switch_origin_to_ssh
+  step "All set 🎉"
+}
+
+if [[ "${BOOTSTRAP_SOURCE_ONLY:-}" != 1 ]]; then
+  main "$@"
+fi
