@@ -178,6 +178,9 @@ module Setup
         backup = false
 
         target = home_dir.join(linkable)
+        dotfile = working_dir.join(linkable)
+
+        next if target.symlink? && target.readlink == dotfile
 
         if target.exist? || target.symlink?
           unless skip_all || overwrite_all || backup_all
@@ -201,7 +204,6 @@ module Setup
           end
         end
 
-        dotfile = working_dir.join(linkable)
         begin
           target.make_symlink(dotfile)
           retried = false
