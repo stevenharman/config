@@ -12,6 +12,7 @@ module Setup
       working_dir: working_dir, overwrite_all: overwrite_all
     )
 
+    SshConfig.new(home_dir: home_dir).ensure_include
     MacOSDefaults.new.apply
     CapsLockToControl.new(home_dir: home_dir).apply
 
@@ -364,6 +365,50 @@ module Setup
         </dict>
         </plist>
       PLIST
+    end
+  end
+
+  # ~/.ssh/config stays local and unmanaged, for private hosts. This only makes
+  # sure it pulls in the shared common_config. SSH uses the first value it finds
+  # for each setting, so the Include belongs below host-specific entries: never
+  # move it, and append it (not prepend it) when it's missing.
+  class SshConfig
+    INCLUDE = "Include common_config"
+    INCLUDE_PATTERN = /^\s*Include\s+common_config\s*$/i
+    TEMPLATE = <<~CONFIG
+      # Put host-specific entries above the Include below.
+      # SSH uses the first value it finds for each setting, so anything here
+      # wins over the shared defaults in common_config. For example:
+      #
+      # Host nas
+      #   HostName nas.example.ts.net
+      #   Port 8022
+      #   PasswordAuthentication yes
+      #   PubkeyAuthentication no
+
+      #{INCLUDE}
+    CONFIG
+
+    def initialize(home_dir:)
+      @ssh_dir = Pathname(home_dir).join(".ssh")
+      @config = @ssh_dir.join("config")
+    end
+
+    def ensure_include
+      @ssh_dir.mkpath
+      @ssh_dir.chmod(0o700)
+
+      unless @config.exist?
+        @config.write(TEMPLATE)
+        @config.chmod(0o600)
+        return
+      end
+
+      contents = @config.read
+      return if contents.match?(INCLUDE_PATTERN)
+
+      separator = contents.end_with?("\n") ? "\n" : "\n\n"
+      @config.write("#{contents}#{separator}#{INCLUDE}\n")
     end
   end
 
