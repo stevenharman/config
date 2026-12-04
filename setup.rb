@@ -58,6 +58,7 @@ module Setup
     OnePasswordAutoFill.new.apply
     ITerm2Prefs.new(home_dir: home_dir).apply
     TerminalCloseOnExit.new.apply
+    HerokuCompletions.new(home_dir: home_dir).apply
 
     GitSigning.configure(home_dir: home_dir)
     ClaudeGithubMcp.configure(home_dir: home_dir)
@@ -556,6 +557,30 @@ module Setup
     end
   end
 
+  # .zshrc loads Heroku's zsh completions and warns in every new shell when
+  # they're missing. Building them needs no login; with no login, Heroku leaves
+  # app names out of the completions.
+  class HerokuCompletions
+    def initialize(home_dir:, host: RbConfig::CONFIG["host"], shell: Shell.new)
+      @zsh_setup = Pathname(home_dir).join("Library", "Caches", "heroku", "autocomplete", "zsh_setup")
+      @mac_os = String(host).downcase.include?("darwin")
+      @shell = shell
+    end
+
+    def apply
+      return unless @mac_os
+      return if @zsh_setup.exist?
+      return if @shell.capture("which", "heroku").strip.empty?
+
+      @shell.run("heroku", "autocomplete", "--refresh-cache", in: File::NULL, out: File::NULL, err: File::NULL)
+      if @zsh_setup.exist?
+        puts "✅ Heroku shell completions are set up"
+      else
+        Report.todo("Couldn't set up Heroku's shell completions; run heroku autocomplete zsh")
+      end
+    end
+  end
+
   # ~/.ssh/config stays local and unmanaged, for private hosts. This only makes
   # sure it pulls in the shared common_config. SSH uses the first value it finds
   # for each setting, so the Include belongs below host-specific entries: never
@@ -610,24 +635,46 @@ module Setup
     WEB_STORE = JSON.generate(external_update_url: "https://clients2.google.com/service/update2/crx")
 
     def initialize(home_dir:, host: RbConfig::CONFIG["host"])
-      @dir = Pathname(home_dir).join("Library", "Application Support", "Google", "Chrome", "External Extensions")
+      @chrome = Pathname(home_dir).join("Library", "Application Support", "Google", "Chrome")
+      @dir = @chrome.join("External Extensions")
       @mac_os = String(host).downcase.include?("darwin")
     end
 
     def apply
       return unless @mac_os
 
-      EXTENSIONS.each_key do |id|
+      EXTENSIONS.each do |id, name|
         file = @dir.join("#{id}.json")
         next if file.exist? && file.read == WEB_STORE
+        next if installed?(id)
 
-        @dir.mkpath
-        file.write(WEB_STORE)
+        offer(file, id, name)
       end
+    end
+
+    private
+
+    def offer(file, id, name)
+      @dir.mkpath
+      file.write(WEB_STORE)
     rescue SystemCallError => e
-      # Newer macOS can block creating another app's folder before that app
-      # has run. bootstrap.sh then opens the Web Store page instead.
-      Report.todo("Couldn't ask Chrome to offer 1Password (#{e.class.name.split("::").last}); add it from the Chrome Web Store")
+      # Newer macOS keeps a terminal without Full Disk Access out of other
+      # apps' folders. bootstrap.sh opens the Web Store page instead.
+      reason = e.class.name.split("::").last
+      if installed?(id).nil?
+        puts "ℹ️  Couldn't check Chrome for #{name} (#{reason}); if it's missing, add it from the Chrome Web Store"
+      else
+        Report.todo("Couldn't ask Chrome to offer #{name} (#{reason}); add it from the Chrome Web Store")
+      end
+    end
+
+    # In any Chrome profile; nil when macOS won't let us look.
+    def installed?(id)
+      return false unless @chrome.exist?
+
+      @chrome.children.any? { |profile| profile.join("Extensions", id).directory? }
+    rescue SystemCallError
+      nil
     end
   end
 

@@ -4,7 +4,9 @@ class ChromeExtensionsTest < Minitest::Test
   ONE_PASSWORD = "aeblfdkhhhdcdjpifhhbdiojplfjncoa"
 
   def setup
+    Setup::Report.reset
     @home = Pathname(Dir.mktmpdir)
+    @chrome = @home.join("Library/Application Support/Google/Chrome")
     @file = @home.join("Library/Application Support/Google/Chrome/External Extensions/#{ONE_PASSWORD}.json")
   end
 
@@ -35,8 +37,32 @@ class ChromeExtensionsTest < Minitest::Test
 
     refute @file.exist?
     assert_match(/Chrome/, out)
+    assert Setup::Report.items.any? { |line, _| line.include?("Chrome Web Store") }
   ensure
     support&.chmod(0o700)
+  end
+
+  def test_skips_when_chrome_already_has_1password
+    @chrome.join("Profile 1/Extensions/#{ONE_PASSWORD}/8.11.0_0").mkpath
+
+    out, _ = capture_io { apply }
+
+    refute @file.exist?
+    assert_empty out
+  end
+
+  # Without Full Disk Access, macOS keeps the terminal out of Chrome's folder,
+  # so setup can't tell whether 1Password is there: say so, but don't nag.
+  def test_only_a_note_when_it_cannot_look_inside_chromes_folder
+    @chrome.mkpath
+    @chrome.chmod(0o000)
+
+    out, _ = capture_io { apply }
+
+    assert_match(/Couldn't check Chrome/, out)
+    assert_empty Setup::Report.items
+  ensure
+    @chrome.chmod(0o700)
   end
 
   def test_does_nothing_on_linux
