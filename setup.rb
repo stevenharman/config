@@ -326,19 +326,18 @@ module Setup
     end
   end
 
-  # Caps Lock acts as Control on every keyboard. hidutil applies it now; a
-  # LaunchAgent reapplies it at login, since hidutil mappings don't survive a reboot.
+  # Caps Lock becomes Control on the built-in keyboard, saved the way System
+  # Settings → Keyboard → Modifier Keys saves it, and applied right away.
+  # macOS keeps that setting per keyboard; set others in System Settings.
   class CapsLockToControl
-    LABEL = "com.stevenharman.capslock-to-control"
+    OLD_LABEL = "com.stevenharman.capslock-to-control"
     CAPS_LOCK = 0x700000039
-    LEFT_CONTROL = 0x7000000E0
-    MAPPING = JSON.generate(
-      UserKeyMapping: [{HIDKeyboardModifierMappingSrc: CAPS_LOCK, HIDKeyboardModifierMappingDst: LEFT_CONTROL}]
-    )
-    COMMAND = ["/usr/bin/hidutil", "property", "--set", MAPPING].freeze
+    CONTROL = 0x7000000E4 # What Modifier Keys writes for Control.
+    BUILT_IN = '{"Built-In":1,"PrimaryUsagePage":1,"PrimaryUsage":6}'
+    SETTINGS = "System Settings → Keyboard → Keyboard Shortcuts → Modifier Keys"
 
     def initialize(home_dir:, host: RbConfig::CONFIG["host"], shell: Shell.new)
-      @plist = Pathname(home_dir).join("Library", "LaunchAgents", "#{LABEL}.plist")
+      @old_plist = Pathname(home_dir).join("Library", "LaunchAgents", "#{OLD_LABEL}.plist")
       @mac_os = String(host).downcase.include?("darwin")
       @shell = shell
     end
@@ -346,38 +345,52 @@ module Setup
     def apply
       return unless @mac_os
 
-      @shell.run(*COMMAND, out: File::NULL)
-      install_launch_agent unless @plist.exist? && @plist.read == launch_agent
+      remove_old_login_item
+      keyboard = built_in_keyboard
+      if keyboard.nil?
+        puts "ℹ️  No built-in keyboard; set Caps Lock to Control under #{SETTINGS}"
+      elsif !already_set?(keyboard)
+        set(keyboard)
+        puts "✅ Caps Lock is now Control on the built-in keyboard (other keyboards: #{SETTINGS})"
+      end
     end
 
     private
 
-    def install_launch_agent
-      @plist.dirname.mkpath
-      @plist.write(launch_agent)
-      domain = "gui/#{Process.uid}"
-      @shell.run("launchctl", "bootout", domain, @plist.to_s, err: File::NULL)
-      @shell.run("launchctl", "bootstrap", domain, @plist.to_s)
+    # Before Modifier Keys, a login item reapplied the mapping at each login.
+    def remove_old_login_item
+      return unless @old_plist.exist?
+
+      @shell.run("launchctl", "bootout", "gui/#{Process.uid}/#{OLD_LABEL}", err: File::NULL)
+      @old_plist.delete
     end
 
-    def launch_agent
-      arguments = COMMAND.map { |arg| "      <string>#{arg}</string>" }.join("\n")
-      <<~PLIST
-        <?xml version="1.0" encoding="UTF-8"?>
-        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-        <plist version="1.0">
-        <dict>
-          <key>Label</key>
-          <string>#{LABEL}</string>
-          <key>ProgramArguments</key>
-          <array>
-        #{arguments}
-          </array>
-          <key>RunAtLoad</key>
-          <true/>
-        </dict>
-        </plist>
-      PLIST
+    def built_in_keyboard
+      row = @shell.capture("hidutil", "list", "--matching", BUILT_IN)
+        .lines.drop_while { |line| !line.start_with?("Services:") }
+        .find { |line| line.match?(/\A0x\h+\s+0x\h+\s/) }
+      row && row.split.first(2).map { |id| Integer(id, 16) }
+    end
+
+    def key(keyboard)
+      vendor, product = keyboard
+      "com.apple.keyboard.modifiermapping.#{vendor}-#{product}-0"
+    end
+
+    def already_set?(keyboard)
+      current = @shell.capture("defaults", "-currentHost", "read", "-g", key(keyboard))
+      current.include?("HIDKeyboardModifierMappingSrc = #{CAPS_LOCK};") &&
+        current.include?("HIDKeyboardModifierMappingDst = #{CONTROL};")
+    end
+
+    def set(keyboard)
+      vendor, product = keyboard
+      mapping = "<dict><key>HIDKeyboardModifierMappingDst</key><integer>#{CONTROL}</integer>" \
+        "<key>HIDKeyboardModifierMappingSrc</key><integer>#{CAPS_LOCK}</integer></dict>"
+      @shell.run("defaults", "-currentHost", "write", "-g", key(keyboard), "-array", mapping)
+      @shell.run("hidutil", "property", "--matching", JSON.generate(VendorID: vendor, ProductID: product),
+        "--set", JSON.generate(UserKeyMapping: [{HIDKeyboardModifierMappingSrc: CAPS_LOCK, HIDKeyboardModifierMappingDst: CONTROL}]),
+        out: File::NULL)
     end
   end
 
