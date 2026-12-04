@@ -15,6 +15,7 @@ module Setup
     SshConfig.new(home_dir: home_dir).ensure_include
     MacOSDefaults.new.apply
     CapsLockToControl.new(home_dir: home_dir).apply
+    ChromeExtensions.new(home_dir: home_dir).apply
 
     GitSigning.configure(home_dir: home_dir)
     ClaudeGithubMcp.configure(home_dir: home_dir)
@@ -420,6 +421,33 @@ module Setup
 
       separator = contents.end_with?("\n") ? "\n" : "\n\n"
       @config.write("#{contents}#{separator}#{INCLUDE}\n")
+    end
+  end
+
+  # Asks Chrome to offer extensions from the Chrome Web Store. Chrome adds each
+  # one on its next launch and asks you to turn it on.
+  # See https://developer.chrome.com/docs/extensions/how-to/distribute/install-extensions
+  class ChromeExtensions
+    EXTENSIONS = {
+      "aeblfdkhhhdcdjpifhhbdiojplfjncoa" => "1Password"
+    }.freeze
+    WEB_STORE = JSON.generate(external_update_url: "https://clients2.google.com/service/update2/crx")
+
+    def initialize(home_dir:, host: RbConfig::CONFIG["host"])
+      @dir = Pathname(home_dir).join("Library", "Application Support", "Google", "Chrome", "External Extensions")
+      @mac_os = String(host).downcase.include?("darwin")
+    end
+
+    def apply
+      return unless @mac_os
+
+      EXTENSIONS.each_key do |id|
+        file = @dir.join("#{id}.json")
+        next if file.exist? && file.read == WEB_STORE
+
+        @dir.mkpath
+        file.write(WEB_STORE)
+      end
     end
   end
 

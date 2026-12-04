@@ -64,6 +64,27 @@ brew() { record brew "$@"; return 1; }
 bundle_apps > /dev/null 2>&1 || fail "bundle_apps stopped bootstrap when brew bundle failed"
 unset -f brew
 
+# Firefox: offer the 1Password add-on only when no profile has it.
+open() { record open "$@"; }
+fake_home="$(mktemp -d)"
+profiles="${fake_home}/Library/Application Support/Firefox/Profiles"
+
+calls=""
+HOME="$fake_home" offer_browser_extensions > /dev/null
+[[ "$calls" == *"open -a Firefox https://addons.mozilla.org/firefox/addon/1password-x-password-manager/"* ]] ||
+  fail "didn't open the Firefox add-on page when Firefox lacks 1Password (calls: $calls)"
+
+mkdir -p "${profiles}/abc.default-release"
+printf '{"addons":[{"id":"{d634138d-c276-4fc8-924b-40a0ea21d284}"}]}' > "${profiles}/abc.default-release/extensions.json"
+calls=""
+HOME="$fake_home" offer_browser_extensions > /dev/null
+[[ "$calls" != *"open"* ]] || fail "opened the add-on page though Firefox already has 1Password (calls: $calls)"
+unset -f open
+rm -rf "$fake_home"
+
+grep -A12 '^wait_for_1password()' "$root/bootstrap.sh" | grep -q 'App Store' ||
+  fail "the 1Password pause doesn't ask to sign in to the App Store"
+
 grep -A3 '^run_setup()' "$root/bootstrap.sh" | grep -q '.local/bin' || fail "run_setup doesn't put ~/.local/bin (native Claude Code) on PATH"
 
 expect "display_name capitalizes" "Boulevardier" "$(display_name "boulevardier")"

@@ -10,11 +10,13 @@
 #   2. Installs Homebrew (and with it, the Xcode Command Line Tools).
 #   3. Clones github.com/stevenharman/config into ~/code/stevenharman/config.
 #   4. Installs everything in its Brewfile.
-#   5. Waits for you to sign in to 1Password and turn on its SSH agent and CLI.
+#   5. Waits for you to sign in to 1Password (and turn on its SSH agent and
+#      CLI) and to the App Store.
 #   6. Finds or creates this Mac's GitHub SSH key in 1Password, named
 #      "GitHub [<Machine Name>]", and adds it to your GitHub account.
 #   7. Runs `rake install` (dotfiles, macOS settings, and the rest).
 #   8. Switches the clone to SSH, so you can push.
+#   9. Opens Firefox's 1Password add-on page, and reminds you about Safari's.
 #
 # Safe to run again. To apply later changes, run `rake install` in the repo.
 #
@@ -120,9 +122,10 @@ bundle_apps() {
 
 wait_for_1password() {
   until op vault list >/dev/null 2>&1; do
-    step "Set up 1Password"
+    step "Set up 1Password and the App Store"
     note "1. Open 1Password and sign in."
     note "2. Settings → Developer: turn on \"Use the SSH agent\" and \"Integrate with 1Password CLI\"."
+    note "3. Open the App Store and sign in, so setup can install App Store apps."
     read -r -p "    Press Return when that's done... " _ <"$BOOTSTRAP_TTY"
   done
   note "1Password CLI is connected ✅"
@@ -209,6 +212,22 @@ switch_origin_to_ssh() {
   fi
 }
 
+# Chrome gets 1Password from setup (Setup::ChromeExtensions). Firefox would need
+# an enterprise policy, and Safari's must be switched on by hand, so offer those.
+offer_browser_extensions() {
+  local profiles="${HOME}/Library/Application Support/Firefox/Profiles"
+  local firefox_1password='{d634138d-c276-4fc8-924b-40a0ea21d284}'
+
+  if ! grep -qsF "$firefox_1password" "$profiles"/*/extensions.json; then
+    step "Add 1Password to Firefox"
+    note "Opening its add-on page; click \"Add to Firefox\"."
+    open -a Firefox https://addons.mozilla.org/firefox/addon/1password-x-password-manager/ || true
+  fi
+
+  note "Safari: turn on 1Password under Safari → Settings → Extensions."
+  note "Chrome: on its next launch, Chrome asks to turn on 1Password."
+}
+
 main() {
   rename_mac
   install_homebrew
@@ -220,6 +239,7 @@ main() {
   register_github_key
   run_setup # Before the SSH switch: it links common_config, which SSH to GitHub needs.
   switch_origin_to_ssh
+  offer_browser_extensions
   step "All set 🎉"
 }
 

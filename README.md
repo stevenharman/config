@@ -13,9 +13,12 @@ It skips anything already done, and stops to ask for a few things along the way:
 1. Whether to rename the Mac, and your password (`sudo`) if you do.
 1. Whatever the Homebrew installer asks for.
 1. Signing in to 1Password, then turning on **Settings → Developer → Use the SSH agent** and **Integrate with 1Password CLI**.
+1. Signing in to the App Store, so App Store apps in the `Brewfile` can install.
 1. Logging in to GitHub in the browser (`gh auth login`).
 
 Along the way it creates this Mac's own GitHub SSH key in 1Password, named `GitHub [<Machine Name>]`, adds it to GitHub, and finishes with `rake install`.
+
+At the end it opens Firefox's 1Password add-on page and reminds you to turn on 1Password in Safari; Chrome offers its 1Password extension on its own.
 
 After that, apply new settings or apps by running `rake install` in this repo.
 It only installs what's missing; upgrading is a separate, deliberate `brew upgrade`.
