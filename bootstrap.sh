@@ -28,18 +28,25 @@ REPO="${HOME}/code/stevenharman/config"
 REPO_HTTPS="https://github.com/stevenharman/config.git"
 REPO_SSH="git@github.com:stevenharman/config.git"
 GITHUB_KEY="${HOME}/.ssh/github_id_ed25519.pub"
+BOOTSTRAP_TTY="${BOOTSTRAP_TTY:-/dev/tty}" # Prompts take input from the terminal, never stdin.
 
 step() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 note() { printf '    %s\n' "$*"; }
 
-# "Steven's MacBook Pro" -> "stevens-macbook-pro": what LocalHostName allows.
+# "Steven's MacBook Pro" -> "stevens-macbook-pro", "José's Mac" -> "joses-mac":
+# what LocalHostName allows. Never empty: a name with no Latin letters is "mac".
 dns_safe_name() {
-  printf '%s' "$1" |
+  local name
+  name="$(printf '%s' "$1" |
+    iconv -c -f UTF-8 -t ASCII//TRANSLIT 2>/dev/null |
     tr '[:upper:]' '[:lower:]' |
     tr ' ' '-' |
     LC_ALL=C tr -cd 'a-z0-9-' |
     tr -s '-' |
-    sed -E 's/^-+//; s/-+$//'
+    sed -E 's/^-+//; s/-+$//' |
+    cut -c1-63 |
+    sed -E 's/-+$//')"
+  printf '%s' "${name:-mac}"
 }
 
 # "boulevardier" -> "Boulevardier"
@@ -64,15 +71,15 @@ rename_mac() {
   local current name
   current="$(scutil --get ComputerName)"
   step "This Mac is named \"${current}\""
-  read -r -p "    New name, or press Return to keep it: " name </dev/tty
+  read -r -p "    New name, or press Return to keep it: " name <"$BOOTSTRAP_TTY"
 
   if [[ -z "$name" || "$name" == "$current" ]]; then
     note "Keeping \"${current}\""
     return
   fi
 
-  sudo scutil --set ComputerName "$name"
   sudo scutil --set LocalHostName "$(dns_safe_name "$name")"
+  sudo scutil --set ComputerName "$name"
   note "Renamed to \"${name}\" ($(dns_safe_name "$name").local)"
 }
 
@@ -84,7 +91,7 @@ install_homebrew() {
 
   if [[ ! -x "$brew_bin" ]]; then
     step "Installing Homebrew"
-    /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)" </dev/tty
+    /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)" <"$BOOTSTRAP_TTY"
     brew_bin=/opt/homebrew/bin/brew
     [[ -x "$brew_bin" ]] || brew_bin=/usr/local/bin/brew
   fi
@@ -105,7 +112,10 @@ clone_config() {
 
 bundle_apps() {
   step "Installing apps and tools from the Brewfile"
-  brew bundle --no-upgrade --file "${REPO}/Brewfile"
+  # One failing app shouldn't stop the 1Password, GitHub key and setup steps.
+  if ! brew bundle --no-upgrade --file "${REPO}/Brewfile"; then
+    note "⚠️  Some Brewfile entries didn't install (see above). Continuing; rerun to retry them."
+  fi
 }
 
 wait_for_1password() {
@@ -113,7 +123,7 @@ wait_for_1password() {
     step "Set up 1Password"
     note "1. Open 1Password and sign in."
     note "2. Settings → Developer: turn on \"Use the SSH agent\" and \"Integrate with 1Password CLI\"."
-    read -r -p "    Press Return when that's done... " _ </dev/tty
+    read -r -p "    Press Return when that's done... " _ <"$BOOTSTRAP_TTY"
   done
   note "1Password CLI is connected ✅"
 }
@@ -149,13 +159,17 @@ ensure_github_key() {
 }
 
 ensure_gh_auth() {
-  if ! gh auth status --hostname github.com >/dev/null 2>&1; then
+  local status
+  # Read the output, not the exit code: gh exits 1 if *any* stored account is broken.
+  status="$(gh auth status --hostname github.com 2>&1 || true)"
+
+  if [[ "$status" != *"Logged in to github.com"* ]]; then
     step "Logging in to GitHub"
     gh auth login --hostname github.com --git-protocol ssh --web --skip-ssh-key \
-      --scopes admin:public_key </dev/tty
-  elif ! gh auth status --hostname github.com 2>&1 | grep -q 'admin:public_key'; then
+      --scopes admin:public_key <"$BOOTSTRAP_TTY"
+  elif [[ "$status" != *"admin:public_key"* ]]; then
     step "Letting gh manage your SSH keys"
-    gh auth refresh --hostname github.com --scopes admin:public_key </dev/tty
+    gh auth refresh --hostname github.com --scopes admin:public_key <"$BOOTSTRAP_TTY"
   fi
 }
 
@@ -175,7 +189,8 @@ register_github_key() {
 
 run_setup() {
   step "Running rake install"
-  (cd "$REPO" && "$(brew --prefix)/opt/ruby/bin/rake" install </dev/tty)
+  # ~/.local/bin: where the native Claude Code installer puts `claude`, so setup can find it.
+  (cd "$REPO" && PATH="${HOME}/.local/bin:${PATH}" "$(brew --prefix)/opt/ruby/bin/rake" install <"$BOOTSTRAP_TTY")
 }
 
 switch_origin_to_ssh() {
