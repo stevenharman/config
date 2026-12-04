@@ -2,6 +2,44 @@ require "json"
 require "pathname"
 
 module Setup
+  # Things setup couldn't finish. Each prints when it happens, in color in a
+  # terminal, and again at the end, so it doesn't scroll away.
+  module Report
+    TODO = 33 # yellow
+    FAILED = 31 # red
+    @items = []
+
+    class << self
+      attr_reader :items
+
+      # Something you need to do, after which you run rake install again.
+      def todo(message, io: $stdout) = add("👉 #{message}", TODO, io)
+
+      def failed(message, io: $stdout) = add("❌ #{message}", FAILED, io)
+
+      def summary(io: $stdout)
+        return if items.empty?
+
+        io.puts
+        io.puts color("Still to do:", 1, io)
+        items.each { |line, code| io.puts color("  #{line}", code, io) }
+      end
+
+      def reset = items.clear
+
+      private
+
+      def add(line, code, io)
+        items << [line, code]
+        io.puts color(line, code, io)
+      end
+
+      def color(text, code, io)
+        (io.tty? && !ENV["NO_COLOR"]) ? "\e[#{code}m#{text}\e[0m" : text
+      end
+    end
+  end
+
   def self.install(linkables:, home_dir:, working_dir:, overwrite_all: ENV.fetch("OVERWRITE_DOTFILES", false))
     TouchId.new(working_dir: working_dir).configure
     Dependencies.install(working_dir: working_dir)
@@ -22,6 +60,8 @@ module Setup
 
     GitSigning.configure(home_dir: home_dir)
     ClaudeGithubMcp.configure(home_dir: home_dir)
+  ensure
+    Report.summary
   end
 
   def self.uninstall(linkables:, home_dir:)
@@ -97,7 +137,7 @@ module Setup
     # anything already installed. Upgrades stay a deliberate `brew upgrade`.
     def brew_bundle
       if shell.capture("which", "brew").strip.empty?
-        puts("⚠️  Homebrew not found; run bootstrap.sh first to install it")
+        Report.failed("Homebrew not found; run bootstrap.sh first to install it")
         return
       end
 
@@ -350,7 +390,7 @@ module Setup
       remove_old_login_item
       keyboard = built_in_keyboard
       if keyboard.nil?
-        puts "ℹ️  No built-in keyboard; set Caps Lock to Control under #{SETTINGS}"
+        Report.todo("No built-in keyboard; set Caps Lock to Control under #{SETTINGS}")
       elsif !already_set?(keyboard)
         set(keyboard)
         puts "✅ Caps Lock is now Control on the built-in keyboard (other keyboards: #{SETTINGS})"
@@ -411,7 +451,7 @@ module Setup
 
       puts "Installing Oh My Zsh"
       @shell.run("git", "clone", "--depth=1", URL, @dir.to_s) ||
-        puts("⚠️  Couldn't install Oh My Zsh; clone #{URL} into #{@dir}")
+        Report.failed("Couldn't install Oh My Zsh; clone #{URL} into #{@dir}")
     end
   end
 
@@ -434,9 +474,9 @@ module Setup
       return if changes.empty?
 
       if !@folder.directory?
-        puts "ℹ️  iTerm2's settings folder isn't here yet (#{@folder}); sign in to Dropbox, then run rake install again"
+        Report.todo("iTerm2's settings folder isn't here yet (#{@folder}); sign in to Dropbox, then run rake install again")
       elsif running?
-        puts "ℹ️  Quit iTerm2, then run rake install again from another terminal, to load iTerm2's settings from Dropbox"
+        Report.todo("Quit iTerm2, then run rake install again from another terminal, to load iTerm2's settings from Dropbox")
       else
         changes.each { |key, type, value| @shell.run("defaults", "write", DOMAIN, key, type, written(type, value)) }
         puts "✅ iTerm2 loads its settings from #{@folder}"
@@ -541,7 +581,7 @@ module Setup
     rescue SystemCallError => e
       # Newer macOS can block creating another app's folder before that app
       # has run. bootstrap.sh then opens the Web Store page instead.
-      puts("⚠️  Couldn't ask Chrome to offer 1Password (#{e.class.name.split("::").last}); add it from the Chrome Web Store")
+      Report.todo("Couldn't ask Chrome to offer 1Password (#{e.class.name.split("::").last}); add it from the Chrome Web Store")
     end
   end
 
@@ -589,7 +629,7 @@ module Setup
         puts "✅ Git commit signing enabled (#{program})"
       else
         remove_config
-        puts "ℹ️  op-ssh-sign not found; git commit signing disabled"
+        Report.todo("op-ssh-sign not found, so git commits won't be signed; install 1Password, then run rake install again")
       end
     end
 
@@ -636,7 +676,7 @@ module Setup
 
     def configure
       unless installed?("claude") && installed?("op")
-        puts "ℹ️  claude or op not found; skipping Claude Code GitHub MCP setup"
+        Report.todo("claude or op not found, so the Claude Code GitHub MCP server isn't set up; install them, then run rake install again")
         return
       end
 
@@ -646,7 +686,7 @@ module Setup
       if claude("mcp", "add-json", "-s", "user", SERVER_NAME, JSON.generate(config))
         puts "✅ Claude Code GitHub MCP gets its token from 1Password (#{helper})"
       else
-        puts "⚠️  Could not register the Claude Code GitHub MCP server"
+        Report.failed("Could not register the Claude Code GitHub MCP server")
       end
 
       claude("plugin", "disable", "-s", "user", PLUGIN, err: File::NULL)

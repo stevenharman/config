@@ -42,6 +42,7 @@ class ITerm2PrefsTest < Minitest::Test
 
     refute shell.ran_prefix?("defaults", "write")
     assert_includes out, "Dropbox"
+    assert Setup::Report.items.any? { |line, _| line.include?("Dropbox") }, "the Dropbox reminder isn't in the summary"
   end
 
   def test_waits_when_iterm2_is_running
