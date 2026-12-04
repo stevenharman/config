@@ -2,12 +2,11 @@
 cask_args appdir: "/Applications", adopt: true
 
 tap "heroku/brew"
-tap "universal-ctags/universal-ctags"
 
 brew "ack"
 brew "bat"
 brew "fzf"
-brew "universal-ctags/universal-ctags/universal-ctags", args: ["HEAD"], trusted: true
+brew "universal-ctags"
 brew "pv"
 brew "ripgrep"
 brew "tree"
