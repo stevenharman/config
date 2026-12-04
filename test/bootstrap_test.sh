@@ -129,6 +129,20 @@ offer_autofill_settings > /dev/null
 [[ "$(calls)" == *"open x-apple.systempreferences:com.apple.Passwords-Settings.extension"* ]] ||
   fail "didn't open AutoFill & Passwords settings (calls: $(calls))"
 grep -A30 '^main()' "$root/bootstrap.sh" | grep -q '^  offer_autofill_settings' || fail "main doesn't call offer_autofill_settings"
+
+# Full Disk Access: offer the pane unless this terminal already has it.
+fda_home="$(mktemp -d)"
+: >"$CALLS_FILE"
+HOME="$fda_home" offer_full_disk_access > /dev/null
+[[ "$(calls)" == *"open x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"* ]] ||
+  fail "didn't open Full Disk Access settings (calls: $(calls))"
+
+mkdir -p "${fda_home}/Library/Containers/com.apple.Safari/Data/Library/Preferences"
+: >"$CALLS_FILE"
+HOME="$fda_home" offer_full_disk_access > /dev/null
+[[ "$(calls)" != *"Privacy_AllFiles"* ]] || fail "opened Full Disk Access though this terminal has it (calls: $(calls))"
+rm -rf "$fda_home"
+grep -A30 '^main()' "$root/bootstrap.sh" | grep -q '^  offer_full_disk_access' || fail "main doesn't call offer_full_disk_access"
 unset -f open
 rm -rf "$fake_home"
 

@@ -283,6 +283,17 @@ offer_autofill_settings() {
   open "x-apple.systempreferences:com.apple.Passwords-Settings.extension" || true
 }
 
+# Setup reaches Chrome's and Safari's settings only from a terminal with Full
+# Disk Access. Safari's settings folder is readable only with it.
+offer_full_disk_access() {
+  ls "${HOME}/Library/Containers/com.apple.Safari/Data/Library/Preferences" >/dev/null 2>&1 && return
+
+  step "Give your terminals Full Disk Access"
+  note "Opening System Settings → Privacy & Security → Full Disk Access: turn on iTerm and Terminal (add them with +)."
+  note "Then quit and reopen them, and run rake install again, so setup can reach Chrome's and Safari's settings."
+  open "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles" || true
+}
+
 main() {
   rename_mac
   install_homebrew
@@ -297,6 +308,7 @@ main() {
   switch_origin_to_ssh
   offer_browser_extensions
   offer_autofill_settings
+  offer_full_disk_access
   step "All set 🎉"
 }
 

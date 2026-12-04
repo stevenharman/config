@@ -57,6 +57,7 @@ module Setup
     CapsLockToControl.new(home_dir: home_dir).apply
     ChromeExtensions.new(home_dir: home_dir).apply
     OnePasswordAutoFill.new.apply
+    SafariAutoFill.new(home_dir: home_dir).apply
     ITerm2Prefs.new(home_dir: home_dir).apply
     TerminalCloseOnExit.new.apply
     HerokuCompletions.new(home_dir: home_dir).apply
@@ -640,6 +641,51 @@ module Setup
 
     def installed?(binary)
       !@shell.capture("which", binary).strip.empty?
+    end
+  end
+
+  # Turns off Safari's own AutoFill (Safari → Settings → AutoFill); 1Password
+  # fills instead. Safari keeps its settings in its container, which a terminal
+  # can reach only with Full Disk Access.
+  class SafariAutoFill
+    DOMAIN = "com.apple.Safari"
+    KEYS = %w[AutoFillPasswords AutoFillCreditCardData AutoFillFromAddressBook AutoFillMiscellaneousForms].freeze
+    MANUAL = "Safari → Settings → AutoFill"
+
+    def initialize(home_dir:, host: RbConfig::CONFIG["host"], shell: Shell.new)
+      @prefs = Pathname(home_dir).join("Library", "Containers", DOMAIN, "Data", "Library", "Preferences")
+      @mac_os = String(host).downcase.include?("darwin")
+      @shell = shell
+    end
+
+    def apply
+      return unless @mac_os
+
+      unless reachable?
+        return Report.todo("Your terminal needs Full Disk Access to turn off Safari's AutoFill; turn it off under #{MANUAL}")
+      end
+
+      on = KEYS.reject { |key| @shell.capture("defaults", "read", DOMAIN, key).strip == "0" }
+      return if on.empty?
+
+      written = on.all? { |key| @shell.run("defaults", "write", DOMAIN, key, "-bool", "false", err: File::NULL) }
+      return Report.failed("Couldn't turn off Safari's AutoFill; turn it off under #{MANUAL}") unless written
+
+      puts "✅ Safari's AutoFill is off; 1Password fills instead"
+      Report.todo("Quit Safari (⌘Q) and reopen it so its AutoFill stays off") if running?
+    end
+
+    private
+
+    # Readable only with Full Disk Access (or before Safari has ever run).
+    def reachable?
+      @prefs.exist? ? (@prefs.children; true) : true
+    rescue SystemCallError
+      false
+    end
+
+    def running?
+      @shell.capture("osascript", "-e", %(application id "#{DOMAIN}" is running)).strip == "true"
     end
   end
 
