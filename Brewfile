@@ -1,4 +1,5 @@
-cask_args appdir: "/Applications"
+# adopt: take over apps that were installed by hand, rather than failing.
+cask_args appdir: "/Applications", adopt: true
 
 tap "heroku/brew"
 tap "universal-ctags/universal-ctags"
@@ -42,9 +43,13 @@ cask "terraform-linters/tap/tflint", trusted: true
 if OS.mac?
   brew "coreutils" # Necessary to build native exensions in newer macOS's. 🤷
 
+  cask "1password"
   cask "1password-cli"
   cask "dash"
+  cask "firefox"
+  cask "iterm2@beta"
   cask "kaleidoscope"
   cask "macvim-app"
+  cask "postico"
   cask "xnapper"
 end

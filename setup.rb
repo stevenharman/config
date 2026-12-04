@@ -3,7 +3,7 @@ require "pathname"
 
 module Setup
   def self.install(linkables:, home_dir:, working_dir:, overwrite_all: ENV.fetch("OVERWRITE_DOTFILES", false))
-    Dependencies.install
+    Dependencies.install(working_dir: working_dir)
 
     Dotfiles.setup(
       linkables: linkables,
@@ -33,17 +33,20 @@ module Setup
   end
 
   class Dependencies
-    def self.install
-      new.install
+    def self.install(working_dir:)
+      new(working_dir: working_dir).install
     end
 
-    def initialize(host: RbConfig::CONFIG["host"])
+    def initialize(working_dir:, host: RbConfig::CONFIG["host"], shell: Shell.new)
+      @working_dir = Pathname(working_dir)
       @host = String(host).downcase
+      @shell = shell
     end
 
     def install
       if mac_os?
-        system("brew bundle") unless installed?("brew")
+        brew_bundle
+        install_claude_code
       elsif windows?
         puts("🤷 This is Windows and I've not yet bothered to figure out setting up dependencies.")
       else # assumer we're on linux
@@ -64,12 +67,31 @@ module Setup
 
     private
 
-    attr_reader :host
+    attr_reader :host, :shell, :working_dir
+
+    # --no-upgrade: a rerun installs only what's missing and never swaps out
+    # anything already installed. Upgrades stay a deliberate `brew upgrade`.
+    def brew_bundle
+      if shell.capture("which", "brew").strip.empty?
+        puts("⚠️  Homebrew not found; run bootstrap.sh first to install it")
+        return
+      end
+
+      shell.run("brew", "bundle", "--no-upgrade", "--file", working_dir.join("Brewfile").to_s)
+    end
+
+    # Anthropic's native installer, not the Homebrew cask: a native install
+    # updates itself in the background, and the cask doesn't.
+    def install_claude_code
+      return if installed?("claude")
+
+      shell.run("bash", "-c", "curl -fsSL https://claude.ai/install.sh | bash")
+    end
 
     def apt_install(dependency:, binary: dependency)
       return if installed?(binary)
 
-      system("sudo apt-get install -y #{dependency}")
+      shell.run("sudo", "apt-get", "install", "-y", dependency.to_s)
     end
 
     # Ubuntu does really stupid shit for this package, apparently:
@@ -89,10 +111,10 @@ module Setup
       fzf_home = Pathname("~/.fzf").expand_path
 
       unless fzf_home.exist?
-        system("git clone --depth 1 https://github.com/junegunn/fzf.git #{fzf_home}")
+        shell.run("git", "clone", "--depth", "1", "https://github.com/junegunn/fzf.git", fzf_home.to_s)
       end
 
-      system("#{fzf_home.join("install")} --bin")
+      shell.run(fzf_home.join("install").to_s, "--bin")
     end
 
     def install_oh_my_zsh
@@ -103,25 +125,25 @@ module Setup
         return
       end
 
-      system('sh -c "$(curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh)"')
+      shell.run("bash", "-c", 'sh -c "$(curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh)"')
     end
 
     def install_nodenv
       # We don't want to return early because nodenv-installer will update nodenv if it's already installed.
       # see: https://github.com/nodenv/nodenv-installer?#nodenv-installer
-      system("curl -fsSL https://github.com/nodenv/nodenv-installer/raw/HEAD/bin/nodenv-installer | bash")
+      shell.run("bash", "-c", "curl -fsSL https://github.com/nodenv/nodenv-installer/raw/HEAD/bin/nodenv-installer | bash")
     end
 
     def install_rbenv
       # We don't want to return early because rbenv-installer will update rbenv if it's already installed.
       # see: https://github.com/rbenv/rbenv-installer#rbenv-installer
-      system("curl -fsSL https://github.com/rbenv/rbenv-installer/raw/HEAD/bin/rbenv-installer | bash")
+      shell.run("bash", "-c", "curl -fsSL https://github.com/rbenv/rbenv-installer/raw/HEAD/bin/rbenv-installer | bash")
     end
 
     def installed?(dependency)
-      system("which #{dependency} > /dev/null").tap do |result|
-        puts("ℹ️  #{dependency} already installed; skipping") if result
-      end
+      installed = !shell.capture("which", dependency.to_s).strip.empty?
+      puts("ℹ️  #{dependency} already installed; skipping") if installed
+      installed
     end
 
     def mac_os?
