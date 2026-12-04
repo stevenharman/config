@@ -1,3 +1,18 @@
+# setup.rb needs Ruby 3.2 or newer. On a fresh Mac, `rake` can be Apple's
+# /usr/bin/rake (Ruby 2.6), so hand off to Homebrew's rake. Keep this
+# readable by Ruby 2.6.
+if Gem::Version.new(RUBY_VERSION) < Gem::Version.new("3.2")
+  brew_rake = %w[/opt/homebrew /usr/local]
+    .map { |prefix| "#{prefix}/opt/ruby/bin/rake" }
+    .find { |path| File.executable?(path) }
+  if brew_rake.nil? || ENV["CONFIG_RAKE_HANDOFF"]
+    abort "This needs Ruby 3.2 or newer, and this is Ruby #{RUBY_VERSION}. Run `brew install ruby`, then try again."
+  end
+
+  ENV["CONFIG_RAKE_HANDOFF"] = "1"
+  exec(brew_rake, *ARGV)
+end
+
 require "pathname"
 require_relative "setup"
 
