@@ -122,6 +122,11 @@ unset OP_ACCOUNT
 unset -f op
 rm -rf "$scratch"
 
+# Under `curl | bash` stdin is a pipe, and op rejects piped input when creating
+# SSH Key items, so the create must read from /dev/null.
+grep 'op item create' "$root/bootstrap.sh" | grep -q '</dev/null' ||
+  fail "op item create doesn't read from /dev/null; under curl | bash it fails on the piped stdin"
+
 grep -A12 '^wait_for_1password()' "$root/bootstrap.sh" | grep -q 'App Store' ||
   fail "the 1Password pause doesn't ask to sign in to the App Store"
 

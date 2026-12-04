@@ -171,7 +171,8 @@ ensure_github_key() {
 
   case "$count" in
     0)
-      op item create --category "SSH Key" --title "$title" --ssh-generate-key ed25519 >/dev/null
+      # </dev/null: under `curl | bash` stdin is a pipe, and op refuses piped input for SSH keys.
+      op item create --category "SSH Key" --title "$title" --ssh-generate-key ed25519 </dev/null >/dev/null
       note "Created it"
       ;;
     1) note "Found it" ;;
