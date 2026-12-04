@@ -50,6 +50,7 @@ if OS.mac?
   cask "dash"
   cask "dropbox" # Some app settings sync through Dropbox.
   cask "firefox"
+  cask "font-fira-code"
   cask "google-chrome"
   cask "iterm2@beta"
   cask "kaleidoscope"
