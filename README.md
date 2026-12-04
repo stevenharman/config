@@ -1,5 +1,25 @@
 # My config files
 
+## 🍎 New Mac
+
+On a brand-new Mac, after creating your user, paste this into Terminal:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/stevenharman/config/main/bootstrap.sh | bash
+```
+
+It skips anything already done, and stops to ask for a few things along the way:
+
+1. Whether to rename the Mac, and your password (`sudo`) if you do.
+1. Whatever the Homebrew installer asks for.
+1. Signing in to 1Password, then turning on **Settings → Developer → Use the SSH agent** and **Integrate with 1Password CLI**.
+1. Logging in to GitHub in the browser (`gh auth login`).
+
+Along the way it creates this Mac's own GitHub SSH key in 1Password, named `GitHub [<Machine Name>]`, adds it to GitHub, and finishes with `rake install`.
+
+After that, apply new settings or apps by running `rake install` in this repo.
+It only installs what's missing; upgrading is a separate, deliberate `brew upgrade`.
+
 ## ⚙️ Setup
 
 Installation is as easy as `ln -s`.
