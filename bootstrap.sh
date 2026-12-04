@@ -78,10 +78,15 @@ rename_mac() {
 
   if [[ -z "$name" || "$name" == "$current" ]]; then
     note "Keeping \"${current}\""
+    # The shell prompt shows HostName; until it's set, macOS makes one up.
+    if ! scutil --get HostName >/dev/null 2>&1; then
+      sudo scutil --set HostName "$(dns_safe_name "$current")"
+    fi
     return
   fi
 
   sudo scutil --set LocalHostName "$(dns_safe_name "$name")"
+  sudo scutil --set HostName "$(dns_safe_name "$name")"
   sudo scutil --set ComputerName "$name"
   note "Renamed to \"${name}\" ($(dns_safe_name "$name").local)"
 }

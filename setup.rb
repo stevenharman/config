@@ -5,6 +5,7 @@ module Setup
   def self.install(linkables:, home_dir:, working_dir:, overwrite_all: ENV.fetch("OVERWRITE_DOTFILES", false))
     TouchId.new(working_dir: working_dir).configure
     Dependencies.install(working_dir: working_dir)
+    OhMyZsh.new(home_dir: home_dir).install
 
     Dotfiles.setup(
       linkables: linkables,
@@ -391,6 +392,25 @@ module Setup
       @shell.run("hidutil", "property", "--matching", JSON.generate(VendorID: vendor, ProductID: product),
         "--set", JSON.generate(UserKeyMapping: [{HIDKeyboardModifierMappingSrc: CAPS_LOCK, HIDKeyboardModifierMappingDst: CONTROL}]),
         out: File::NULL)
+    end
+  end
+
+  # .zshrc loads Oh My Zsh from ~/.oh-my-zsh; its theme comes from this repo's
+  # .zsh/custom. Oh My Zsh updates itself after this.
+  class OhMyZsh
+    URL = "https://github.com/ohmyzsh/ohmyzsh.git"
+
+    def initialize(home_dir:, shell: Shell.new)
+      @dir = Pathname(home_dir).join(".oh-my-zsh")
+      @shell = shell
+    end
+
+    def install
+      return if @dir.exist?
+
+      puts "Installing Oh My Zsh"
+      @shell.run("git", "clone", "--depth=1", URL, @dir.to_s) ||
+        puts("⚠️  Couldn't install Oh My Zsh; clone #{URL} into #{@dir}")
     end
   end
 

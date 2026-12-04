@@ -66,6 +66,36 @@ brew() { record brew "$@"; return 1; }
 bundle_apps > /dev/null 2>&1 || fail "bundle_apps stopped bootstrap when brew bundle failed"
 unset -f brew
 
+# Naming: the prompt shows HostName, so set it along with the other two names.
+scratch="$(mktemp -d)"
+# shellcheck disable=SC2032 # The fake sudo below runs this function.
+scutil() {
+  record scutil "$@"
+  case "$1 $2" in
+    "--get ComputerName") echo "Margarita" ;;
+    "--get HostName") [[ -n "${HOST_NAME:-}" ]] && echo "$HOST_NAME" || return 1 ;;
+  esac
+}
+sudo() { "$@"; }
+
+printf 'Old Fashioned\n' > "${scratch}/answer"
+: >"$CALLS_FILE"
+BOOTSTRAP_TTY="${scratch}/answer" rename_mac > /dev/null
+[[ "$(calls)" == *"scutil --set HostName old-fashioned"* ]] || fail "rename_mac didn't set HostName (calls: $(calls))"
+
+unset HOST_NAME
+: >"$CALLS_FILE"
+rename_mac > /dev/null
+[[ "$(calls)" == *"scutil --set HostName margarita"* ]] || fail "rename_mac didn't fill in an unset HostName (calls: $(calls))"
+
+HOST_NAME="margarita.example.com"
+: >"$CALLS_FILE"
+rename_mac > /dev/null
+[[ "$(calls)" != *"--set"* ]] || fail "rename_mac changed names though you kept them (calls: $(calls))"
+unset HOST_NAME
+unset -f scutil sudo
+rm -rf "$scratch"
+
 # Firefox: offer the 1Password add-on only when no profile has it.
 open() { record open "$@"; }
 fake_home="$(mktemp -d)"
