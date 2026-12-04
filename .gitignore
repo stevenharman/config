@@ -9,3 +9,7 @@
 /.vim/autoload
 /.vim/plugged
 /.vim/spell/*.spl
+
+# Working docs from Claude Code's superpowers plugin (plans, specs, scratch); not for this repo.
+/docs/superpowers/
+/.superpowers/
