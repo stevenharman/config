@@ -63,10 +63,9 @@ if OS.mac?
   # App Store apps. Sign in to the App Store first; `mas` can't do that.
   brew "mas"
   mas "1Password for Safari", id: 1569813296
-  mas "GIF Brewery 3", id: 1081413713
-  mas "Keynote", id: 409183694
+  mas "Keynote", id: 361285480
   mas "Marked 2", id: 890031187
-  mas "Numbers", id: 409203825
-  mas "Pages", id: 409201541
+  mas "Numbers", id: 361304891
+  mas "Pages", id: 361309726
   mas "Pixelmator Pro", id: 1289583905
 end

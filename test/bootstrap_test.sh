@@ -29,8 +29,10 @@ expect "dns_safe_name never returns empty" "mac" "$(dns_safe_name "日本")"
 expect "dns_safe_name caps at 63 characters" 63 "$(dns_safe_name "$(printf 'a%.0s' {1..80})" | tr -d '\n' | wc -c | tr -d ' ')"
 
 # Fakes for commands bootstrap.sh calls; each records its arguments.
-calls=""
-record() { calls="${calls}$*;"; }
+# Recorded in a file, so calls from inside $(...) subshells count too.
+CALLS_FILE="$(mktemp)"
+record() { printf '%s;' "$*" >>"$CALLS_FILE"; }
+calls() { cat "$CALLS_FILE"; }
 
 gh() {
   record gh "$@"
@@ -44,21 +46,21 @@ GH_STATUS="  ✓ Logged in to github.com account stevenharman (keyring)
   - Token scopes: 'admin:public_key', 'gist', 'read:org', 'repo'
   X Failed to log in to github.com account someone-else (keyring)"
 GH_STATUS_RC=1
-calls=""
+: >"$CALLS_FILE"
 ensure_gh_auth > /dev/null
-[[ "$calls" != *"auth login"* && "$calls" != *"auth refresh"* ]] || fail "ensure_gh_auth re-authenticated a logged-in account with the scope (calls: $calls)"
+[[ "$(calls)" != *"auth login"* && "$(calls)" != *"auth refresh"* ]] || fail "ensure_gh_auth re-authenticated a logged-in account with the scope (calls: $(calls))"
 
 GH_STATUS="  X Failed to log in to github.com account stevenharman (keyring)"
-calls=""
+: >"$CALLS_FILE"
 ensure_gh_auth > /dev/null
-[[ "$calls" == *"auth login"* ]] || fail "ensure_gh_auth didn't log in after a failed login (calls: $calls)"
+[[ "$(calls)" == *"auth login"* ]] || fail "ensure_gh_auth didn't log in after a failed login (calls: $(calls))"
 
 GH_STATUS="  ✓ Logged in to github.com account stevenharman (keyring)
   - Token scopes: 'gist', 'read:org', 'repo'"
 GH_STATUS_RC=0
-calls=""
+: >"$CALLS_FILE"
 ensure_gh_auth > /dev/null
-[[ "$calls" == *"auth refresh"* && "$calls" != *"auth login"* ]] || fail "ensure_gh_auth didn't add the missing scope (calls: $calls)"
+[[ "$(calls)" == *"auth refresh"* && "$(calls)" != *"auth login"* ]] || fail "ensure_gh_auth didn't add the missing scope (calls: $(calls))"
 
 brew() { record brew "$@"; return 1; }
 bundle_apps > /dev/null 2>&1 || fail "bundle_apps stopped bootstrap when brew bundle failed"
@@ -69,18 +71,56 @@ open() { record open "$@"; }
 fake_home="$(mktemp -d)"
 profiles="${fake_home}/Library/Application Support/Firefox/Profiles"
 
-calls=""
+: >"$CALLS_FILE"
 HOME="$fake_home" offer_browser_extensions > /dev/null
-[[ "$calls" == *"open -a Firefox https://addons.mozilla.org/firefox/addon/1password-x-password-manager/"* ]] ||
-  fail "didn't open the Firefox add-on page when Firefox lacks 1Password (calls: $calls)"
+[[ "$(calls)" == *"open -a Firefox https://addons.mozilla.org/firefox/addon/1password-x-password-manager/"* ]] ||
+  fail "didn't open the Firefox add-on page when Firefox lacks 1Password (calls: $(calls))"
 
 mkdir -p "${profiles}/abc.default-release"
 printf '{"addons":[{"id":"{d634138d-c276-4fc8-924b-40a0ea21d284}"}]}' > "${profiles}/abc.default-release/extensions.json"
-calls=""
+: >"$CALLS_FILE"
 HOME="$fake_home" offer_browser_extensions > /dev/null
-[[ "$calls" != *"open"* ]] || fail "opened the add-on page though Firefox already has 1Password (calls: $calls)"
+[[ "$(calls)" != *"open"* ]] || fail "opened the add-on page though Firefox already has 1Password (calls: $(calls))"
 unset -f open
 rm -rf "$fake_home"
+
+# 1Password: wait without letting op prompt in the terminal, then pick an account.
+scratch="$(mktemp -d)"
+OP_ACCOUNTS='[]'
+op() {
+  record op "$@"
+  case "$1 $2" in
+    "account list")
+      # The first check finds no account; the app gets set up during the pause.
+      if [[ -e "${scratch}/checked" ]]; then printf '%s\n' "$OP_ACCOUNTS"; else touch "${scratch}/checked"; echo '[]'; fi ;;
+    "vault list") return 0 ;;
+  esac
+}
+
+OP_ACCOUNTS='[{"url":"personal.1password.com","account_uuid":"AAA"}]'
+: >"$CALLS_FILE"
+wait_for_1password > /dev/null
+[[ "$(calls)" == *"op account list"* ]] || fail "wait_for_1password didn't check accounts with op account list (calls: $(calls))"
+[[ "$(calls)" != "op vault list"* ]] || fail "wait_for_1password ran op vault list before any account existed; it prompts (calls: $(calls))"
+[[ "$(grep -o 'op account list' <<<"$(calls)" | wc -l | tr -d ' ')" == 2 ]] || fail "wait_for_1password didn't wait for an account (calls: $(calls))"
+
+unset OP_ACCOUNT
+: >"$CALLS_FILE"
+choose_1password_account > /dev/null
+[[ -z "${OP_ACCOUNT:-}" ]] || fail "choose_1password_account set OP_ACCOUNT with only one account"
+
+OP_ACCOUNTS='[{"url":"personal.1password.com","account_uuid":"AAA"},{"url":"work.1password.com","account_uuid":"BBB"}]'
+printf '1\n' > "${scratch}/answer"
+BOOTSTRAP_TTY="${scratch}/answer" choose_1password_account > /dev/null
+expect "choose_1password_account picks the chosen account" "personal.1password.com" "${OP_ACCOUNT:-}"
+
+OP_ACCOUNT="work.1password.com"
+printf '1\n' > "${scratch}/answer"
+BOOTSTRAP_TTY="${scratch}/answer" choose_1password_account > /dev/null
+expect "choose_1password_account keeps an OP_ACCOUNT you set" "work.1password.com" "$OP_ACCOUNT"
+unset OP_ACCOUNT
+unset -f op
+rm -rf "$scratch"
 
 grep -A12 '^wait_for_1password()' "$root/bootstrap.sh" | grep -q 'App Store' ||
   fail "the 1Password pause doesn't ask to sign in to the App Store"
@@ -100,4 +140,5 @@ stray_reads="$(grep -nE '(^|[^_[:alnum:]])read ' "$root/bootstrap.sh" | grep -v 
 grep -E 'rake.* install' "$root/bootstrap.sh" | grep -q '<"$BOOTSTRAP_TTY"' || fail "rake install doesn't take input from \$BOOTSTRAP_TTY"
 grep -q '^BOOTSTRAP_TTY="${BOOTSTRAP_TTY:-/dev/tty}"' "$root/bootstrap.sh" || fail "BOOTSTRAP_TTY doesn't default to /dev/tty"
 
+rm -f "$CALLS_FILE"
 exit "$failures"

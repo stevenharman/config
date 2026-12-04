@@ -120,8 +120,16 @@ bundle_apps() {
   fi
 }
 
+# True once 1Password's CLI can see an account. `op account list` never
+# prompts; most other op commands ask in the terminal to add an account.
+has_1password_account() {
+  local accounts
+  accounts="$(op account list --format json 2>/dev/null || true)"
+  [[ -n "$accounts" && "$accounts" != "[]" ]]
+}
+
 wait_for_1password() {
-  until op vault list >/dev/null 2>&1; do
+  until has_1password_account && op vault list >/dev/null 2>&1; do
     step "Set up 1Password and the App Store"
     note "1. Open 1Password and sign in."
     note "2. Settings → Developer: turn on \"Use the SSH agent\" and \"Integrate with 1Password CLI\"."
@@ -129,6 +137,28 @@ wait_for_1password() {
     read -r -p "    Press Return when that's done... " _ <"$BOOTSTRAP_TTY"
   done
   note "1Password CLI is connected ✅"
+}
+
+# With several 1Password accounts (say, personal and work), ask which one holds
+# this Mac's GitHub key. op reads OP_ACCOUNT, so set it to skip the question.
+choose_1password_account() {
+  local accounts count choice
+  [[ -n "${OP_ACCOUNT:-}" ]] && return
+
+  accounts="$(op account list --format json)"
+  count="$(jq length <<<"$accounts")"
+  [[ "$count" -gt 1 ]] || return 0
+
+  step "Which 1Password account should hold this Mac's GitHub key?"
+  jq -r 'to_entries[] | "    \(.key + 1). \(.value.url)"' <<<"$accounts"
+  while true; do
+    read -r -p "    Number: " choice <"$BOOTSTRAP_TTY" || exit 1
+    if [[ "$choice" =~ ^[0-9]+$ ]] && ((choice >= 1 && choice <= count)); then
+      break
+    fi
+  done
+  OP_ACCOUNT="$(jq -r ".[$((choice - 1))].url" <<<"$accounts")"
+  export OP_ACCOUNT
 }
 
 ensure_github_key() {
@@ -234,6 +264,7 @@ main() {
   clone_config
   bundle_apps
   wait_for_1password
+  choose_1password_account
   ensure_github_key
   ensure_gh_auth
   register_github_key
