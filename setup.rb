@@ -287,6 +287,8 @@ module Setup
       Setting.new(domain: "com.apple.dock", key: "tilesize", type: "-int", value: 48, restart: "Dock"),
       Setting.new(domain: "com.apple.dock", key: "magnification", type: "-bool", value: true, restart: "Dock"),
       Setting.new(domain: "com.apple.dock", key: "largesize", type: "-int", value: 128, restart: "Dock"),
+      # Keyboard → Keyboard navigation: Tab moves focus to every control, not just text fields.
+      Setting.new(domain: "NSGlobalDomain", key: "AppleKeyboardUIMode", type: "-int", value: 2, restart: nil),
     ].freeze
 
     def initialize(host: RbConfig::CONFIG["host"], shell: Shell.new, settings: SETTINGS)

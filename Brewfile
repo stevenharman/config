@@ -46,10 +46,14 @@ if OS.mac?
   cask "1password"
   cask "1password-cli"
   cask "dash"
+  cask "dropbox" # Some app settings sync through Dropbox.
   cask "firefox"
+  cask "google-chrome"
   cask "iterm2@beta"
   cask "kaleidoscope"
   cask "macvim-app"
+  cask "mimestream"
   cask "postico"
+  cask "slack"
   cask "xnapper"
 end

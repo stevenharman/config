@@ -42,6 +42,15 @@ class MacOSDefaultsTest < Minitest::Test
     assert shell.ran?("defaults", "write", "com.apple.dock", "magnification", "-bool", "true")
   end
 
+  def test_turns_on_keyboard_navigation_without_restarting_anything
+    shell = shell_reading(DOCK_AS_WANTED, keyboard_ui_mode: "0")
+
+    apply(shell)
+
+    assert shell.ran?("defaults", "write", "NSGlobalDomain", "AppleKeyboardUIMode", "-int", "2")
+    refute shell.ran_prefix?("killall")
+  end
+
   def test_turns_on_dark_mode_when_light
     shell = shell_reading(DOCK_AS_WANTED, interface_style: "")
 
@@ -64,10 +73,11 @@ class MacOSDefaultsTest < Minitest::Test
     Setup::MacOSDefaults.new(host: MAC, shell: shell).apply
   end
 
-  def shell_reading(dock, interface_style: "Dark")
+  def shell_reading(dock, interface_style: "Dark", keyboard_ui_mode: "2")
     shell = FakeShell.new
     shell.stub(["defaults", "read", "com.apple.dock"], result: false, output: "")
     dock.each { |key, value| shell.stub(["defaults", "read", "com.apple.dock", key], output: "#{value}\n") }
+    shell.stub(["defaults", "read", "NSGlobalDomain", "AppleKeyboardUIMode"], output: "#{keyboard_ui_mode}\n")
     shell.stub(["defaults", "read", "-g", "AppleInterfaceStyle"], output: interface_style.empty? ? "" : "#{interface_style}\n")
   end
 end
