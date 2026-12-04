@@ -17,6 +17,24 @@ class TerminalCloseOnExitTest < Minitest::Test
     assert_includes out, "Terminal"
   end
 
+  def test_reminds_you_to_restart_terminal_when_it_is_open
+    shell = profile(FakeShell.new, "Basic")
+      .stub(["osascript", "-e", 'application id "com.apple.Terminal" is running'], output: "true\n")
+
+    apply(shell)
+
+    assert shell.ran?("bash", "-c", WRITE, "_", "Window Settings.Basic.shellExitAction")
+    assert Setup::Report.items.any? { |line, _| line.include?("Quit Terminal (⌘Q)") }
+  end
+
+  def test_no_reminder_when_terminal_is_closed
+    shell = profile(FakeShell.new, "Basic")
+
+    apply(shell)
+
+    assert_empty Setup::Report.items
+  end
+
   def test_uses_whichever_profile_is_the_default
     shell = profile(FakeShell.new, "Pro")
 

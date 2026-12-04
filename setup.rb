@@ -544,7 +544,9 @@ module Setup
       if read("Window Settings.#{profile}.name").empty?
         Report.todo("Terminal hasn't saved its \"#{profile}\" profile yet; open Terminal once, then run rake install again")
       elsif @shell.run("bash", "-c", WRITE, "_", key, err: File::NULL)
-        puts "✅ Terminal closes a tab when its shell exits (from Terminal's next launch)"
+        puts "✅ Terminal closes a tab when its shell exits"
+        # An open Terminal keeps the old setting until it restarts.
+        Report.todo("Quit Terminal (⌘Q) and reopen it so tabs close on Ctrl-D") if running?
       else
         Report.failed("Couldn't set Terminal to close a tab when its shell exits; set it in Terminal → Settings → Profiles → Shell")
       end
@@ -554,6 +556,11 @@ module Setup
 
     def read(path)
       @shell.capture("bash", "-c", READ, "_", path).strip
+    end
+
+    # Asks by app ID; this doesn't launch Terminal.
+    def running?
+      @shell.capture("osascript", "-e", %(application id "#{DOMAIN}" is running)).strip == "true"
     end
   end
 
