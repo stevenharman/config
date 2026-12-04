@@ -37,6 +37,8 @@ LINKABLES = %w[
   .zshenv
   .zshrc
   Brewfile
+  bin/enable_sudo_touchid
+  bin/gemfresh
   bin/op-gh-mcp-headers
   bin/refresh-git-hooks
 ].freeze
