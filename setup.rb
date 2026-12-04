@@ -44,6 +44,7 @@ module Setup
     TouchId.new(working_dir: working_dir).configure
     Dependencies.install(working_dir: working_dir)
     OhMyZsh.new(home_dir: home_dir).install
+    LatestRuby.new.apply
 
     Dotfiles.setup(
       linkables: linkables,
@@ -585,6 +586,60 @@ module Setup
       else
         Report.todo("Couldn't set up Heroku's shell completions; run heroku autocomplete zsh")
       end
+    end
+  end
+
+  # rbenv's global Ruby is the newest stable release. ruby-build only knows
+  # Rubies as new as itself, so it's the one formula upgraded here; brew bundle
+  # leaves everything else as it is.
+  class LatestRuby
+    def initialize(shell: Shell.new)
+      @shell = shell
+    end
+
+    def apply
+      return unless installed?("rbenv")
+
+      upgrade_ruby_build
+      latest = latest_ruby
+      return Report.failed("Couldn't find the latest Ruby in rbenv install --list") if latest.nil?
+
+      unless installed_rubies.include?(latest)
+        puts "Installing Ruby #{latest}; this takes a few minutes"
+        unless @shell.run("rbenv", "install", latest, in: File::NULL)
+          return Report.failed("Couldn't install Ruby #{latest}; try rbenv install #{latest}")
+        end
+      end
+
+      current = @shell.capture("rbenv", "global").strip
+      return if current == latest
+
+      @shell.run("rbenv", "global", latest)
+      puts "✅ Ruby #{latest} is rbenv's global Ruby (was #{current})"
+    end
+
+    private
+
+    def upgrade_ruby_build
+      return unless installed?("brew")
+      return if @shell.capture("brew", "outdated", "--quiet", "ruby-build").strip.empty?
+
+      @shell.run("brew", "upgrade", "ruby-build")
+    end
+
+    # Plain version numbers are MRI; the newest stable one wins.
+    def latest_ruby
+      @shell.capture("rbenv", "install", "--list").lines.map(&:strip)
+        .grep(/\A\d+\.\d+\.\d+\z/)
+        .max_by { |version| Gem::Version.new(version) }
+    end
+
+    def installed_rubies
+      @shell.capture("rbenv", "versions", "--bare").lines.map(&:strip)
+    end
+
+    def installed?(binary)
+      !@shell.capture("which", binary).strip.empty?
     end
   end
 
