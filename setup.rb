@@ -18,6 +18,7 @@ module Setup
     CapsLockToControl.new(home_dir: home_dir).apply
     ChromeExtensions.new(home_dir: home_dir).apply
     OnePasswordAutoFill.new.apply
+    ITerm2Prefs.new(home_dir: home_dir).apply
 
     GitSigning.configure(home_dir: home_dir)
     ClaudeGithubMcp.configure(home_dir: home_dir)
@@ -411,6 +412,61 @@ module Setup
       puts "Installing Oh My Zsh"
       @shell.run("git", "clone", "--depth=1", URL, @dir.to_s) ||
         puts("⚠️  Couldn't install Oh My Zsh; clone #{URL} into #{@dir}")
+    end
+  end
+
+  # iTerm2 loads its settings from a folder in Dropbox and saves changes back
+  # there. iTerm2 saves its own settings when it quits, so it must be closed
+  # while we write these; and Dropbox has to be signed in for the folder to exist.
+  class ITerm2Prefs
+    DOMAIN = "com.googlecode.iterm2"
+
+    def initialize(home_dir:, host: RbConfig::CONFIG["host"], shell: Shell.new)
+      @folder = Pathname(home_dir).join("Library", "CloudStorage", "Dropbox-Personal", "iTerm2")
+      @mac_os = String(host).downcase.include?("darwin")
+      @shell = shell
+    end
+
+    def apply
+      return unless @mac_os
+
+      changes = settings.reject { |key, _, value| read(key) == value }
+      return if changes.empty?
+
+      if !@folder.directory?
+        puts "ℹ️  iTerm2's settings folder isn't here yet (#{@folder}); sign in to Dropbox, then run rake install again"
+      elsif running?
+        puts "ℹ️  Quit iTerm2, then run rake install again from another terminal, to load iTerm2's settings from Dropbox"
+      else
+        changes.each { |key, type, value| @shell.run("defaults", "write", DOMAIN, key, type, written(type, value)) }
+        puts "✅ iTerm2 loads its settings from #{@folder}"
+      end
+    end
+
+    private
+
+    # [key, type, value as `defaults read` prints it]
+    def settings
+      [
+        ["PrefsCustomFolder", "-string", @folder.to_s],
+        ["LoadPrefsFromCustomFolder", "-bool", "1"],
+        # Save changes to the folder automatically, without asking.
+        ["NoSyncNeverRemindPrefsChangesLostForFile", "-bool", "1"],
+        ["NoSyncNeverRemindPrefsChangesLostForFile_selection", "-int", "2"]
+      ]
+    end
+
+    def read(key)
+      @shell.capture("defaults", "read", DOMAIN, key).strip
+    end
+
+    def written(type, value)
+      (type == "-bool") ? (value == "1").to_s : value
+    end
+
+    # Asks by app ID; this doesn't launch iTerm2.
+    def running?
+      @shell.capture("osascript", "-e", %(application id "#{DOMAIN}" is running)).strip == "true"
     end
   end
 
