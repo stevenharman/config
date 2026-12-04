@@ -66,3 +66,16 @@ namespace :install do
     system 'git config --global gui.fontdiff "-family Consolas -size 12 -weight normal -slant roman -underline 0 -overstrike 0"'
   end
 end
+
+require "rake/testtask"
+
+Rake::TestTask.new(:minitest) do |t|
+  t.libs << "test"
+  t.test_files = FileList["test/**/*_test.rb"]
+  t.warning = false
+end
+
+desc "Run the Ruby and shell tests."
+task test: :minitest do
+  sh "test/run_shell_tests.sh"
+end

@@ -19,6 +19,19 @@ module Setup
     Dotfiles.remove(linkables: linkables, home_dir: home_dir)
   end
 
+  # Runs commands as argv arrays (never through a shell), so they can be faked in tests.
+  class Shell
+    def run(*cmd)
+      system(*cmd) || false
+    end
+
+    def capture(*cmd)
+      IO.popen(cmd, err: File::NULL, &:read)
+    rescue SystemCallError
+      ""
+    end
+  end
+
   class Dependencies
     def self.install
       new.install
