@@ -16,7 +16,8 @@
 #      "GitHub [<Machine Name>]", and adds it to your GitHub account.
 #   7. Runs `rake install` (dotfiles, macOS settings, and the rest).
 #   8. Switches the clone to SSH, so you can push.
-#   9. Opens Firefox's 1Password add-on page, and reminds you about Safari's.
+#   9. Helps add 1Password to Firefox, Chrome and Safari, and opens AutoFill
+#      settings so you can turn off Apple's Passwords there.
 #
 # Safe to run again. To apply later changes, run `rake install` in the repo.
 #
@@ -243,11 +244,14 @@ switch_origin_to_ssh() {
   fi
 }
 
-# Chrome gets 1Password from setup (Setup::ChromeExtensions). Firefox would need
-# an enterprise policy, and Safari's must be switched on by hand, so offer those.
+# Setup (Setup::ChromeExtensions) asks Chrome to offer 1Password, unless macOS
+# blocked it. Firefox would need an enterprise policy, and Safari's must be
+# switched on by hand, so offer those.
 offer_browser_extensions() {
   local profiles="${HOME}/Library/Application Support/Firefox/Profiles"
   local firefox_1password='{d634138d-c276-4fc8-924b-40a0ea21d284}'
+  local chrome_1password='aeblfdkhhhdcdjpifhhbdiojplfjncoa'
+  local chrome_note="${HOME}/Library/Application Support/Google/Chrome/External Extensions/${chrome_1password}.json"
 
   if ! grep -qsF "$firefox_1password" "$profiles"/*/extensions.json; then
     step "Add 1Password to Firefox"
@@ -255,8 +259,23 @@ offer_browser_extensions() {
     open -a Firefox https://addons.mozilla.org/firefox/addon/1password-x-password-manager/ || true
   fi
 
+  if [[ -f "$chrome_note" ]]; then
+    note "Chrome: on its next launch, Chrome asks to turn on 1Password."
+  else
+    step "Add 1Password to Chrome"
+    note "Opening its Chrome Web Store page; click \"Add to Chrome\"."
+    open -a "Google Chrome" "https://chromewebstore.google.com/detail/1password-password-manager/${chrome_1password}" || true
+  fi
+
   note "Safari: turn on 1Password under Safari → Settings → Extensions."
-  note "Chrome: on its next launch, Chrome asks to turn on 1Password."
+}
+
+# Setup makes 1Password an AutoFill provider; turning off Apple's own Passwords
+# can't be scripted, so open that pane.
+offer_autofill_settings() {
+  step "Turn off Apple's password AutoFill"
+  note "Opening System Settings → General → AutoFill & Passwords: uncheck \"Passwords\", leave 1Password checked."
+  open "x-apple.systempreferences:com.apple.Passwords-Settings.extension" || true
 }
 
 main() {
@@ -272,6 +291,7 @@ main() {
   run_setup # Before the SSH switch: it links common_config, which SSH to GitHub needs.
   switch_origin_to_ssh
   offer_browser_extensions
+  offer_autofill_settings
   step "All set 🎉"
 }
 

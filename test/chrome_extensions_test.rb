@@ -27,6 +27,18 @@ class ChromeExtensionsTest < Minitest::Test
     assert_equal before, @file.mtime
   end
 
+  def test_warns_and_carries_on_when_macos_blocks_chromes_folder
+    support = @home.join("Library/Application Support").tap(&:mkpath)
+    support.chmod(0o500)
+
+    out, _ = capture_io { apply }
+
+    refute @file.exist?
+    assert_match(/Chrome/, out)
+  ensure
+    support&.chmod(0o700)
+  end
+
   def test_does_nothing_on_linux
     Setup::ChromeExtensions.new(host: "x86_64-pc-linux-gnu", home_dir: @home).apply
 

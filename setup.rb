@@ -16,6 +16,7 @@ module Setup
     MacOSDefaults.new.apply
     CapsLockToControl.new(home_dir: home_dir).apply
     ChromeExtensions.new(home_dir: home_dir).apply
+    OnePasswordAutoFill.new.apply
 
     GitSigning.configure(home_dir: home_dir)
     ClaudeGithubMcp.configure(home_dir: home_dir)
@@ -448,6 +449,32 @@ module Setup
         @dir.mkpath
         file.write(WEB_STORE)
       end
+    rescue SystemCallError => e
+      # Newer macOS can block creating another app's folder before that app
+      # has run. bootstrap.sh then opens the Web Store page instead.
+      puts("⚠️  Couldn't ask Chrome to offer 1Password (#{e.class.name.split("::").last}); add it from the Chrome Web Store")
+    end
+  end
+
+  # Makes 1Password the AutoFill provider for passwords and passkeys, the
+  # checkbox under System Settings → General → AutoFill & Passwords. Turning
+  # off Apple's own Passwords there is manual; bootstrap.sh opens that pane.
+  class OnePasswordAutoFill
+    EXTENSION = "com.1password.1password.autofill-extension"
+
+    def initialize(host: RbConfig::CONFIG["host"], shell: Shell.new)
+      @mac_os = String(host).downcase.include?("darwin")
+      @shell = shell
+    end
+
+    def apply
+      return unless @mac_os
+
+      status = @shell.capture("pluginkit", "-m", "-A", "-i", EXTENSION)
+      return if status.strip.empty? # 1Password isn't installed.
+      return if status.lstrip.start_with?("+") # Already on.
+
+      @shell.run("pluginkit", "-e", "use", "-i", EXTENSION)
     end
   end
 

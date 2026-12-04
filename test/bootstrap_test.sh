@@ -80,7 +80,25 @@ mkdir -p "${profiles}/abc.default-release"
 printf '{"addons":[{"id":"{d634138d-c276-4fc8-924b-40a0ea21d284}"}]}' > "${profiles}/abc.default-release/extensions.json"
 : >"$CALLS_FILE"
 HOME="$fake_home" offer_browser_extensions > /dev/null
-[[ "$(calls)" != *"open"* ]] || fail "opened the add-on page though Firefox already has 1Password (calls: $(calls))"
+[[ "$(calls)" != *"addons.mozilla.org"* ]] || fail "opened the add-on page though Firefox already has 1Password (calls: $(calls))"
+
+# Chrome: open the Web Store page only when setup couldn't leave Chrome its note.
+chrome_web_store="https://chromewebstore.google.com/detail/1password-password-manager/aeblfdkhhhdcdjpifhhbdiojplfjncoa"
+[[ "$(calls)" == *"open -a Google Chrome ${chrome_web_store}"* ]] ||
+  fail "didn't open the Chrome Web Store page when setup couldn't write Chrome's file (calls: $(calls))"
+
+external="${fake_home}/Library/Application Support/Google/Chrome/External Extensions"
+mkdir -p "$external"
+touch "${external}/aeblfdkhhhdcdjpifhhbdiojplfjncoa.json"
+: >"$CALLS_FILE"
+HOME="$fake_home" offer_browser_extensions > /dev/null
+[[ "$(calls)" != *"chromewebstore"* ]] || fail "opened the Chrome Web Store page though Chrome will offer 1Password (calls: $(calls))"
+
+: >"$CALLS_FILE"
+offer_autofill_settings > /dev/null
+[[ "$(calls)" == *"open x-apple.systempreferences:com.apple.Passwords-Settings.extension"* ]] ||
+  fail "didn't open AutoFill & Passwords settings (calls: $(calls))"
+grep -A30 '^main()' "$root/bootstrap.sh" | grep -q '^  offer_autofill_settings' || fail "main doesn't call offer_autofill_settings"
 unset -f open
 rm -rf "$fake_home"
 

@@ -18,7 +18,7 @@ It skips anything already done, and stops to ask for a few things along the way:
 
 Along the way it creates this Mac's own GitHub SSH key in 1Password, named `GitHub [<Machine Name>]`, adds it to GitHub, and finishes with `rake install`.
 
-At the end it opens Firefox's 1Password add-on page and reminds you to turn on 1Password in Safari; Chrome offers its 1Password extension on its own.
+At the end it helps add 1Password to Firefox, Chrome and Safari, and opens **System Settings → General → AutoFill & Passwords** so you can uncheck Apple's Passwords; setup already turns on 1Password there.
 
 After that, apply new settings or apps by running `rake install` in this repo.
 It only installs what's missing; upgrading is a separate, deliberate `brew upgrade`.
