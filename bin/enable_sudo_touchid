@@ -1,8 +1,44 @@
 #!/usr/bin/env bash
+# Lets `sudo` use Touch ID. Writes to /etc/pam.d/sudo_local, which, unlike
+# /etc/pam.d/sudo, survives macOS updates. Safe to run repeatedly.
+#
+# PAM_DIR overrides /etc/pam.d (for tests).
+set -euo pipefail
 
-if grep 'pam_tid.so' /etc/pam.d/sudo --silent; then
+pam_dir="${PAM_DIR:-/etc/pam.d}"
+sudo_file="${pam_dir}/sudo"
+local_file="${pam_dir}/sudo_local"
+template="${pam_dir}/sudo_local.template"
+tid_line="auth       sufficient     pam_tid.so"
+enabled_pattern='^[[:space:]]*auth[[:space:]].*pam_tid\.so'
+
+if grep -qsE "$enabled_pattern" "$sudo_file" "$local_file"; then
   echo "TouchID is already enabled ✅"
-else
-  echo "Enabling TouchID for sudo 🪪";
-  sudo sed -i -e '1s;^;auth       sufficient     pam_tid.so\n;' /etc/pam.d/sudo
+  exit 0
 fi
+
+echo "Enabling TouchID for sudo 🪪"
+
+write_file() {
+  if [[ -w "$pam_dir" ]]; then
+    tee "$1" > /dev/null
+  else
+    sudo tee "$1" > /dev/null
+  fi
+}
+
+if [[ -e "$local_file" ]]; then
+  contents="$(cat "$local_file")"
+elif [[ -e "$template" ]]; then
+  contents="$(cat "$template")"
+else
+  contents=""
+fi
+
+if grep -qE '^#[[:space:]]*auth[[:space:]].*pam_tid\.so' <<< "$contents"; then
+  contents="$(sed -E 's/^#[[:space:]]*(auth[[:space:]].*pam_tid\.so.*)$/\1/' <<< "$contents")"
+else
+  contents="${contents:+${contents}$'\n'}${tid_line}"
+fi
+
+printf '%s\n' "$contents" | write_file "$local_file"

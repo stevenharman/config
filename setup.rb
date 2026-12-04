@@ -3,6 +3,7 @@ require "pathname"
 
 module Setup
   def self.install(linkables:, home_dir:, working_dir:, overwrite_all: ENV.fetch("OVERWRITE_DOTFILES", false))
+    TouchId.new(working_dir: working_dir).configure
     Dependencies.install(working_dir: working_dir)
 
     Dotfiles.setup(
@@ -29,6 +30,21 @@ module Setup
       IO.popen(cmd, err: File::NULL, &:read)
     rescue SystemCallError
       ""
+    end
+  end
+
+  # Lets sudo use Touch ID on macOS. Runs first, so the sudo prompts from
+  # installing casks can use it.
+  class TouchId
+    # The repo's copy, not ~/bin's: on a new Mac, Touch ID runs before the dotfiles are linked.
+    def initialize(working_dir:, host: RbConfig::CONFIG["host"], shell: Shell.new)
+      @script = Pathname(working_dir).join("bin", "enable_sudo_touchid")
+      @mac_os = String(host).downcase.include?("darwin")
+      @shell = shell
+    end
+
+    def configure
+      @shell.run(@script.to_s) if @mac_os
     end
   end
 
