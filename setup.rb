@@ -57,6 +57,7 @@ module Setup
     ChromeExtensions.new(home_dir: home_dir).apply
     OnePasswordAutoFill.new.apply
     ITerm2Prefs.new(home_dir: home_dir).apply
+    TerminalCloseOnExit.new.apply
 
     GitSigning.configure(home_dir: home_dir)
     ClaudeGithubMcp.configure(home_dir: home_dir)
@@ -507,6 +508,51 @@ module Setup
     # Asks by app ID; this doesn't launch iTerm2.
     def running?
       @shell.capture("osascript", "-e", %(application id "#{DOMAIN}" is running)).strip == "true"
+    end
+  end
+
+  # Terminal.app closes a window or tab when its shell exits (Ctrl-D), via the
+  # default profile's "When the shell exits: Close if the shell exited cleanly".
+  # Terminal saves each profile whole, so change the one key inside the saved
+  # profile: writing the key alone would replace the profile and break it.
+  class TerminalCloseOnExit
+    DOMAIN = "com.apple.Terminal"
+    CLOSE_IF_CLEAN = "1"
+    READ = %(defaults export #{DOMAIN} - | plutil -extract "$1" raw -o - -)
+    WRITE = <<~SH
+      set -eo pipefail
+      file="$(mktemp)"
+      trap 'rm -f "$file"' EXIT
+      defaults export #{DOMAIN} - | plutil -replace "$1" -integer #{CLOSE_IF_CLEAN} -o "$file" -
+      defaults import #{DOMAIN} "$file"
+    SH
+
+    def initialize(host: RbConfig::CONFIG["host"], shell: Shell.new)
+      @mac_os = String(host).downcase.include?("darwin")
+      @shell = shell
+    end
+
+    def apply
+      return unless @mac_os
+
+      profile = @shell.capture("defaults", "read", DOMAIN, "Default Window Settings").strip
+      profile = "Basic" if profile.empty?
+      key = "Window Settings.#{profile}.shellExitAction"
+      return if read(key) == CLOSE_IF_CLEAN
+
+      if read("Window Settings.#{profile}.name").empty?
+        Report.todo("Terminal hasn't saved its \"#{profile}\" profile yet; open Terminal once, then run rake install again")
+      elsif @shell.run("bash", "-c", WRITE, "_", key, err: File::NULL)
+        puts "✅ Terminal closes a tab when its shell exits (from Terminal's next launch)"
+      else
+        Report.failed("Couldn't set Terminal to close a tab when its shell exits; set it in Terminal → Settings → Profiles → Shell")
+      end
+    end
+
+    private
+
+    def read(path)
+      @shell.capture("bash", "-c", READ, "_", path).strip
     end
   end
 
