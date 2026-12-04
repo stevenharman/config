@@ -46,6 +46,7 @@ if OS.mac?
   cask "1password-cli"
   cask "alfred"
   cask "backblaze" # Opens its own installer; finish there.
+  cask "cleanmymac"
   cask "dash"
   cask "dropbox" # Some app settings sync through Dropbox.
   cask "firefox"
@@ -57,6 +58,7 @@ if OS.mac?
   cask "postico"
   cask "signal"
   cask "slack"
+  cask "tailscale-app" # Runs its own installer package, so it asks for your password.
   cask "xnapper"
 
   # App Store apps. Sign in to the App Store first; `mas` can't do that.
