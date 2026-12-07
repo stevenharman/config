@@ -59,6 +59,7 @@ module Setup
     end
     MacOSDefaults.new.apply
     DockApps.new.apply
+    DefaultMailApp.new.apply
     CapsLockToControl.new(home_dir: home_dir).apply
     ChromeExtensions.new(home_dir: home_dir).apply
     OnePasswordAutoFill.new.apply
@@ -347,7 +348,9 @@ module Setup
       # No "Suggested and recent apps" section: the Dock shows pinned and running apps only.
       Setting.new(domain: "com.apple.dock", key: "show-recents", type: "-bool", value: false, restart: "Dock"),
       # Keyboard → Keyboard navigation: Tab moves focus to every control, not just text fields.
-      Setting.new(domain: "NSGlobalDomain", key: "AppleKeyboardUIMode", type: "-int", value: 2, restart: nil)
+      Setting.new(domain: "NSGlobalDomain", key: "AppleKeyboardUIMode", type: "-int", value: 2, restart: nil),
+      # Mimestream → Settings → General → Keyboard shortcuts: Gmail's.
+      Setting.new(domain: "com.mimestream.Mimestream", key: "KeyboardShortcutSet", type: "-string", value: "gmail", restart: nil)
     ].freeze
 
     def initialize(host: RbConfig::CONFIG["host"], shell: Shell.new, settings: SETTINGS)
@@ -426,6 +429,35 @@ module Setup
         "<key>_CFURLStringType</key><integer>15</integer>" \
         "</dict></dict><key>tile-type</key><string>file-tile</string></dict>"
     end
+  end
+
+  # Mimestream opens mailto: links, which is what System Settings and Mail
+  # mean by the default email reader. Only once Mimestream is installed.
+  class DefaultMailApp
+    APP_ID = "com.mimestream.Mimestream"
+    APP = "/Applications/Mimestream.app"
+    READ = 'ObjC.import("CoreServices"); ' \
+      'ObjC.unwrap(ObjC.castRefToObject($.LSCopyDefaultHandlerForURLScheme($("mailto"))))'
+    WRITE = 'ObjC.import("CoreServices"); ' \
+      "$.LSSetDefaultHandlerForURLScheme($(\"mailto\"), $(\"#{APP_ID}\"))"
+
+    def initialize(host: RbConfig::CONFIG["host"], shell: Shell.new, installed: -> { File.exist?(APP) })
+      @mac_os = String(host).downcase.include?("darwin")
+      @shell = shell
+      @installed = installed
+    end
+
+    def apply
+      return unless @mac_os && @installed.call
+      return if javascript(READ).strip.casecmp?(APP_ID)
+
+      javascript(WRITE)
+      puts "✅ Mimestream is now the default email app"
+    end
+
+    private
+
+    def javascript(script) = @shell.capture("osascript", "-l", "JavaScript", "-e", script)
   end
 
   # Caps Lock becomes Control on the built-in keyboard, saved the way System
