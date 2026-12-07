@@ -2,7 +2,7 @@ require_relative "test_helper"
 
 class MacOSDefaultsTest < Minitest::Test
   MAC = "arm64-apple-darwin27"
-  DOCK_AS_WANTED = {"autohide" => "1", "tilesize" => "48", "magnification" => "1", "largesize" => "128"}.freeze
+  DOCK_AS_WANTED = {"autohide" => "1", "tilesize" => "48", "magnification" => "1", "largesize" => "128", "show-recents" => "0"}.freeze
 
   def test_changes_nothing_when_everything_already_matches
     shell = shell_reading(DOCK_AS_WANTED)

@@ -1,5 +1,6 @@
 require "json"
 require "pathname"
+require "uri"
 
 module Setup
   # Things setup couldn't finish. Each prints when it happens, in color in a
@@ -57,6 +58,7 @@ module Setup
       ssh.rename_github_key
     end
     MacOSDefaults.new.apply
+    DockApps.new.apply
     CapsLockToControl.new(home_dir: home_dir).apply
     ChromeExtensions.new(home_dir: home_dir).apply
     OnePasswordAutoFill.new.apply
@@ -342,6 +344,8 @@ module Setup
       Setting.new(domain: "com.apple.dock", key: "tilesize", type: "-int", value: 48, restart: "Dock"),
       Setting.new(domain: "com.apple.dock", key: "magnification", type: "-bool", value: true, restart: "Dock"),
       Setting.new(domain: "com.apple.dock", key: "largesize", type: "-int", value: 128, restart: "Dock"),
+      # No "Suggested and recent apps" section: the Dock shows pinned and running apps only.
+      Setting.new(domain: "com.apple.dock", key: "show-recents", type: "-bool", value: false, restart: "Dock"),
       # Keyboard → Keyboard navigation: Tab moves focus to every control, not just text fields.
       Setting.new(domain: "NSGlobalDomain", key: "AppleKeyboardUIMode", type: "-int", value: 2, restart: nil)
     ].freeze
@@ -376,6 +380,51 @@ module Setup
 
       @shell.run("osascript", "-e",
         'tell application "System Events" to tell appearance preferences to set dark mode to true')
+    end
+  end
+
+  # The Dock pins only these apps, next to Finder, which is always there.
+  # Anything else shows up while it's running. Apps a Mac lacks are skipped.
+  class DockApps
+    APPS = [
+      "/System/Applications/System Settings.app",
+      "/System/Applications/iPhone Mirroring.app"
+    ].freeze
+
+    def initialize(host: RbConfig::CONFIG["host"], shell: Shell.new, apps: APPS, exists: ->(path) { File.exist?(path) })
+      @mac_os = String(host).downcase.include?("darwin")
+      @shell = shell
+      @apps = apps
+      @exists = exists
+    end
+
+    def apply
+      return unless @mac_os
+
+      wanted = @apps.select(&@exists)
+      return if pinned == wanted
+
+      @shell.run("defaults", "write", "com.apple.dock", "persistent-apps", "-array", *wanted.map { |app| tile(app) })
+      @shell.run("killall", "Dock")
+      puts "✅ The Dock now pins only #{wanted.map { |app| File.basename(app, ".app") }.join(" and ")}"
+    end
+
+    private
+
+    # The pinned apps' paths, in order, from the URLs the Dock stores.
+    def pinned
+      @shell.capture("defaults", "read", "com.apple.dock", "persistent-apps")
+        .scan(%r{"_CFURLString" = "file://([^"]+)"})
+        .map { |(path)| URI.decode_uri_component(path).chomp("/") }
+    end
+
+    # A Dock tile in the form `defaults write -array` takes, as the Dock writes it.
+    def tile(app)
+      url = "file://#{app.split("/").map { |part| URI.encode_uri_component(part) }.join("/")}/"
+      "<dict><key>tile-data</key><dict><key>file-data</key><dict>" \
+        "<key>_CFURLString</key><string>#{url}</string>" \
+        "<key>_CFURLStringType</key><integer>15</integer>" \
+        "</dict></dict><key>tile-type</key><string>file-tile</string></dict>"
     end
   end
 
