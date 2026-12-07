@@ -1,0 +1,2 @@
+# The Rakefile hands off to Homebrew's Ruby, and setup.rb needs 3.2 or newer.
+ruby_version: 3.2

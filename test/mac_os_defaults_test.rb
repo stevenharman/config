@@ -35,7 +35,7 @@ class MacOSDefaultsTest < Minitest::Test
   end
 
   def test_treats_a_missing_setting_as_different
-    shell = shell_reading(DOCK_AS_WANTED.reject { |k, _| k == "magnification" })
+    shell = shell_reading(DOCK_AS_WANTED.except("magnification"))
 
     apply(shell)
 

@@ -32,16 +32,31 @@ class SshConfigTest < Minitest::Test
 
     ensure_include
 
-    assert_equal "#{original}\nInclude common_config\n", @config.read
+    assert_equal "#{original}\nMatch all\nInclude common_config\n", @config.read
   end
 
-  def test_leaves_config_with_include_partway_down_untouched
-    original = "Host nas\n  Port 8022\n\nInclude common_config\n\nHost *\n  AddKeysToAgent yes\n"
-    write_config(original)
+  # An Include under a Host block applies only to that host. Match all ends
+  # the block, so common_config applies everywhere; the Include stays put.
+  def test_frees_an_include_stuck_inside_a_host_block
+    write_config("Host nas\n  Port 8022\n\nInclude common_config\n\nHost *\n  AddKeysToAgent yes\n")
 
     ensure_include
 
-    assert_equal original, @config.read
+    assert_equal "Host nas\n  Port 8022\n\nMatch all\nInclude common_config\n\nHost *\n  AddKeysToAgent yes\n", @config.read
+  end
+
+  def test_leaves_an_include_that_already_applies_everywhere
+    [
+      "# notes\nInclude common_config\n\nHost nas\n  Port 8022\n",
+      "Host nas\n  Port 8022\n\nHost *\n  AddKeysToAgent yes\nInclude common_config\n",
+      "Host nas\n  Port 8022\n\nMatch all\nInclude common_config\n"
+    ].each do |original|
+      write_config(original)
+
+      ensure_include
+
+      assert_equal original, @config.read
+    end
   end
 
   def test_second_run_changes_nothing

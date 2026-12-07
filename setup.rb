@@ -325,7 +325,11 @@ module Setup
   class MacOSDefaults
     Setting = Data.define(:domain, :key, :type, :value, :restart) do
       # How `defaults read` prints the value: bools come back as 1 or 0.
-      def as_read = (type == "-bool") ? (value ? "1" : "0") : value.to_s
+      def as_read
+        return value.to_s unless type == "-bool"
+
+        value ? "1" : "0"
+      end
 
       def as_written = value.to_s
     end
@@ -336,7 +340,7 @@ module Setup
       Setting.new(domain: "com.apple.dock", key: "magnification", type: "-bool", value: true, restart: "Dock"),
       Setting.new(domain: "com.apple.dock", key: "largesize", type: "-int", value: 128, restart: "Dock"),
       # Keyboard → Keyboard navigation: Tab moves focus to every control, not just text fields.
-      Setting.new(domain: "NSGlobalDomain", key: "AppleKeyboardUIMode", type: "-int", value: 2, restart: nil),
+      Setting.new(domain: "NSGlobalDomain", key: "AppleKeyboardUIMode", type: "-int", value: 2, restart: nil)
     ].freeze
 
     def initialize(host: RbConfig::CONFIG["host"], shell: Shell.new, settings: SETTINGS)
@@ -679,7 +683,8 @@ module Setup
 
     # Readable only with Full Disk Access (or before Safari has ever run).
     def reachable?
-      @prefs.exist? ? (@prefs.children; true) : true
+      @prefs.children if @prefs.exist?
+      true
     rescue SystemCallError
       false
     end
@@ -696,6 +701,9 @@ module Setup
   class SshConfig
     INCLUDE = "Include common_config"
     INCLUDE_PATTERN = /^\s*Include\s+common_config\s*$/i
+    MATCH_ALL = "Match all"
+    BLOCK_PATTERN = /^\s*(Host|Match)\s/i
+    EVERY_HOST_PATTERN = /^\s*(Host\s+\*|Match\s+all)\s*$/i
     TEMPLATE = <<~CONFIG
       # Put host-specific entries above the Include below.
       # SSH uses the first value it finds for each setting, so anything here
@@ -726,10 +734,26 @@ module Setup
       end
 
       contents = @config.read
-      return if contents.match?(INCLUDE_PATTERN)
+      if contents.match?(INCLUDE_PATTERN)
+        free_include(contents)
+      else
+        separator = contents.end_with?("\n") ? "\n" : "\n\n"
+        @config.write("#{contents}#{separator}#{MATCH_ALL}\n#{INCLUDE}\n")
+      end
+    end
 
-      separator = contents.end_with?("\n") ? "\n" : "\n\n"
-      @config.write("#{contents}#{separator}#{INCLUDE}\n")
+    private
+
+    # An Include under a Host or Match block applies only to those hosts.
+    # Put Match all just above it to end that block; never move the Include.
+    def free_include(contents)
+      lines = contents.lines
+      at = lines.index { |line| line.match?(INCLUDE_PATTERN) }
+      block = lines[0...at].reverse.find { |line| line.match?(BLOCK_PATTERN) }
+      return if block.nil? || block.match?(EVERY_HOST_PATTERN)
+
+      lines.insert(at, "#{MATCH_ALL}\n")
+      @config.write(lines.join)
     end
   end
 
@@ -811,7 +835,7 @@ module Setup
   class GitSigning
     OP_SSH_SIGN_PATHS = [
       "/Applications/1Password.app/Contents/MacOS/op-ssh-sign",
-      "/opt/1Password/op-ssh-sign",
+      "/opt/1Password/op-ssh-sign"
     ].freeze
 
     def self.configure(home_dir:)
