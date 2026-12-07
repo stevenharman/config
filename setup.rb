@@ -60,6 +60,7 @@ module Setup
     MacOSDefaults.new.apply
     DockApps.new.apply
     DefaultMailApp.new.apply
+    MimestreamShortcuts.new(home_dir: home_dir).apply
     CapsLockToControl.new(home_dir: home_dir).apply
     ChromeExtensions.new(home_dir: home_dir).apply
     OnePasswordAutoFill.new.apply
@@ -348,9 +349,7 @@ module Setup
       # No "Suggested and recent apps" section: the Dock shows pinned and running apps only.
       Setting.new(domain: "com.apple.dock", key: "show-recents", type: "-bool", value: false, restart: "Dock"),
       # Keyboard → Keyboard navigation: Tab moves focus to every control, not just text fields.
-      Setting.new(domain: "NSGlobalDomain", key: "AppleKeyboardUIMode", type: "-int", value: 2, restart: nil),
-      # Mimestream → Settings → General → Keyboard shortcuts: Gmail's.
-      Setting.new(domain: "com.mimestream.Mimestream", key: "KeyboardShortcutSet", type: "-string", value: "gmail", restart: nil)
+      Setting.new(domain: "NSGlobalDomain", key: "AppleKeyboardUIMode", type: "-int", value: 2, restart: nil)
     ].freeze
 
     def initialize(host: RbConfig::CONFIG["host"], shell: Shell.new, settings: SETTINGS)
@@ -766,6 +765,48 @@ module Setup
     private
 
     # Readable only with Full Disk Access (or before Safari has ever run).
+    def reachable?
+      @prefs.children if @prefs.exist?
+      true
+    rescue SystemCallError
+      false
+    end
+
+    def running?
+      @shell.capture("osascript", "-e", %(application id "#{DOMAIN}" is running)).strip == "true"
+    end
+  end
+
+  # Mimestream uses Gmail's keyboard shortcuts. Mimestream is sandboxed, so
+  # it keeps its settings in its container, which a terminal can reach only
+  # with Full Disk Access.
+  class MimestreamShortcuts
+    DOMAIN = "com.mimestream.Mimestream"
+    KEY = "KeyboardShortcutSet"
+    MANUAL = "pick Gmail's keyboard shortcuts in Mimestream's Settings"
+
+    def initialize(home_dir:, host: RbConfig::CONFIG["host"], shell: Shell.new)
+      @prefs = Pathname(home_dir).join("Library", "Containers", DOMAIN, "Data", "Library", "Preferences")
+      @mac_os = String(host).downcase.include?("darwin")
+      @shell = shell
+    end
+
+    def apply
+      return unless @mac_os
+      return Report.todo("Your terminal needs Full Disk Access to set Mimestream's shortcuts; #{MANUAL}") unless reachable?
+      return if @shell.capture("defaults", "read", DOMAIN, KEY).strip == "gmail"
+
+      unless @shell.run("defaults", "write", DOMAIN, KEY, "-string", "gmail", err: File::NULL)
+        return Report.failed("Couldn't set Mimestream's keyboard shortcuts; #{MANUAL}")
+      end
+
+      puts "✅ Mimestream uses Gmail's keyboard shortcuts"
+      Report.todo("Quit Mimestream (⌘Q) and reopen it to use Gmail's shortcuts") if running?
+    end
+
+    private
+
+    # Readable only with Full Disk Access (or before Mimestream has ever run).
     def reachable?
       @prefs.children if @prefs.exist?
       true
