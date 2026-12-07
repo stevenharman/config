@@ -52,7 +52,10 @@ module Setup
       working_dir: working_dir, overwrite_all: overwrite_all
     )
 
-    SshConfig.new(home_dir: home_dir).ensure_include
+    SshConfig.new(home_dir: home_dir).tap do |ssh|
+      ssh.ensure_include
+      ssh.rename_github_key
+    end
     MacOSDefaults.new.apply
     CapsLockToControl.new(home_dir: home_dir).apply
     ChromeExtensions.new(home_dir: home_dir).apply
@@ -717,6 +720,8 @@ module Setup
 
       #{INCLUDE}
     CONFIG
+    GITHUB_KEY = "github_id.pub"
+    OLD_GITHUB_KEY = "github_id_ed25519.pub"
 
     def initialize(home_dir:)
       @ssh_dir = Pathname(home_dir).join(".ssh")
@@ -740,6 +745,16 @@ module Setup
         separator = contents.end_with?("\n") ? "\n" : "\n\n"
         @config.write("#{contents}#{separator}#{MATCH_ALL}\n#{INCLUDE}\n")
       end
+    end
+
+    # common_config looks for the GitHub key at a name that doesn't say its
+    # type, so a new key of any type can replace it. Move the old file there.
+    def rename_github_key
+      old_key = @ssh_dir.join(OLD_GITHUB_KEY)
+      return unless old_key.exist?
+
+      key = @ssh_dir.join(GITHUB_KEY)
+      key.exist? ? old_key.delete : old_key.rename(key)
     end
 
     private

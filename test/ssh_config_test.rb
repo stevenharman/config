@@ -69,7 +69,46 @@ class SshConfigTest < Minitest::Test
     assert_equal after_first, @config.read
   end
 
+  # The GitHub key used to live at a name that said its type. Its name no
+  # longer does, so a new key of any type can take its place.
+  def test_renames_the_old_github_key_file
+    old_key = write_key("github_id_ed25519.pub", "ssh-ed25519 AAAAold")
+
+    rename_github_key
+
+    refute old_key.exist?
+    assert_equal "ssh-ed25519 AAAAold", @home.join(".ssh/github_id.pub").read
+  end
+
+  # bootstrap.sh writes the key from 1Password, so that copy wins.
+  def test_drops_the_old_github_key_file_when_the_new_one_exists
+    old_key = write_key("github_id_ed25519.pub", "ssh-ed25519 AAAAold")
+    write_key("github_id.pub", "ssh-rsa AAAAnew")
+
+    rename_github_key
+
+    refute old_key.exist?
+    assert_equal "ssh-rsa AAAAnew", @home.join(".ssh/github_id.pub").read
+  end
+
+  def test_leaves_things_alone_without_an_old_github_key_file
+    rename_github_key
+
+    refute @home.join(".ssh/github_id.pub").exist?
+  end
+
   private
+
+  def rename_github_key
+    Setup::SshConfig.new(home_dir: @home).rename_github_key
+  end
+
+  def write_key(name, key)
+    path = @home.join(".ssh", name)
+    path.dirname.mkpath
+    path.write(key)
+    path
+  end
 
   def ensure_include
     Setup::SshConfig.new(home_dir: @home).ensure_include

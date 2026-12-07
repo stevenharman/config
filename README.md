@@ -18,6 +18,19 @@ It skips anything already done, and stops to ask for a few things along the way:
 
 Along the way it creates this Mac's own GitHub SSH key in 1Password, named `GitHub [<Machine Name>]`, adds it to GitHub, and finishes with `rake install`.
 
+### Replacing the GitHub key
+
+The key's public half lives at `~/.ssh/github_id.pub`, a name that doesn't say what type of key it is, so a new key of any type can take its place. To replace this Mac's key:
+
+1. In 1Password, delete or archive `GitHub [<Machine Name>]`.
+1. Run bootstrap again. It makes a new Ed25519 key unless you name another type, one of `rsa2048`, `rsa3072` or `rsa4096`:
+
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/stevenharman/config/main/bootstrap.sh | GITHUB_KEY_TYPE=rsa4096 bash
+   ```
+
+1. On GitHub, under **Settings → SSH and GPG keys**, delete the old key.
+
 At the end it helps add 1Password to Firefox, Chrome and Safari, and opens **System Settings → General → AutoFill & Passwords** so you can uncheck Apple's Passwords; setup already turns on 1Password there.
 
 It also opens **Full Disk Access** so you can turn it on for iTerm and Terminal. Without it, setup can't reach Chrome's or Safari's settings, so Safari's own AutoFill stays on. After turning it on, quit and reopen them, and run `rake install` again.

@@ -181,6 +181,33 @@ printf '1\n' > "${scratch}/answer"
 BOOTSTRAP_TTY="${scratch}/answer" choose_1password_account > /dev/null
 expect "choose_1password_account keeps an OP_ACCOUNT you set" "work.1password.com" "$OP_ACCOUNT"
 unset OP_ACCOUNT
+
+# The GitHub key: made in 1Password as ed25519 unless GITHUB_KEY_TYPE says
+# otherwise, and written to a file whose name doesn't depend on its type.
+op() {
+  record op "$@"
+  case "$1 $2" in
+    "item list") echo '[]' ;;
+    "item get") echo "ssh-rsa AAAAnewkey" ;;
+  esac
+}
+scutil() { echo "boulevardier"; }
+fake_home="$(mktemp -d)"
+: >"$CALLS_FILE"
+GITHUB_KEY="${fake_home}/.ssh/github_id.pub" ensure_github_key > /dev/null
+[[ "$(calls)" == *"--ssh-generate-key ed25519"* ]] || fail "ensure_github_key didn't make an ed25519 key by default (calls: $(calls))"
+expect "ensure_github_key writes the public key" "ssh-rsa AAAAnewkey" "$(cat "${fake_home}/.ssh/github_id.pub")"
+: >"$CALLS_FILE"
+GITHUB_KEY_TYPE=rsa4096 GITHUB_KEY="${fake_home}/.ssh/github_id.pub" ensure_github_key > /dev/null
+[[ "$(calls)" == *"--ssh-generate-key rsa4096"* ]] || fail "ensure_github_key ignored GITHUB_KEY_TYPE (calls: $(calls))"
+rm -rf "$fake_home"
+
+expect "bootstrap writes the GitHub key where common_config looks" \
+  '${HOME}/.ssh/github_id.pub' "$(sed -n 's/^GITHUB_KEY="\(.*\)"$/\1/p' "$root/bootstrap.sh")"
+[[ "$(grep -c 'github_id\.pub' "$root/.ssh/common_config")" -ge 2 ]] ||
+  fail "common_config doesn't look for the GitHub key at ~/.ssh/github_id.pub"
+grep -q 'github_id_ed25519' "$root/.ssh/common_config" && fail "common_config still names the key by its type"
+
 unset -f op
 rm -rf "$scratch"
 

@@ -30,7 +30,9 @@ set -euo pipefail
 REPO="${HOME}/code/stevenharman/config"
 REPO_HTTPS="https://github.com/stevenharman/config.git"
 REPO_SSH="git@github.com:stevenharman/config.git"
-GITHUB_KEY="${HOME}/.ssh/github_id_ed25519.pub"
+GITHUB_KEY="${HOME}/.ssh/github_id.pub"
+# The type of key to make in 1Password: ed25519, or rsa2048, rsa3072, or rsa4096.
+GITHUB_KEY_TYPE="${GITHUB_KEY_TYPE:-ed25519}"
 BOOTSTRAP_TTY="${BOOTSTRAP_TTY:-/dev/tty}" # Prompts take input from the terminal, never stdin.
 
 step() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
@@ -178,7 +180,7 @@ ensure_github_key() {
   case "$count" in
     0)
       # </dev/null: under `curl | bash` stdin is a pipe, and op refuses piped input for SSH keys.
-      op item create --category "SSH Key" --title "$title" --ssh-generate-key ed25519 </dev/null >/dev/null
+      op item create --category "SSH Key" --title "$title" --ssh-generate-key "$GITHUB_KEY_TYPE" </dev/null >/dev/null
       note "Created it"
       ;;
     1) note "Found it" ;;
