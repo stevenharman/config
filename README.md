@@ -33,7 +33,7 @@ The key's public half lives at `~/.ssh/github_id.pub`, a name that doesn't say w
 
 At the end it helps add 1Password to Firefox, Chrome and Safari, and opens **System Settings → General → AutoFill & Passwords** so you can uncheck Apple's Passwords; setup already turns on 1Password there.
 
-It also opens **Full Disk Access** so you can turn it on for iTerm and Terminal. Without it, setup can't reach Chrome's or Safari's settings, so Safari's own AutoFill stays on. After turning it on, quit and reopen them, and run `rake install` again.
+It also opens **Full Disk Access** so you can turn it on for iTerm and Terminal. Without it, setup can't reach Chrome's or Safari's settings, so Safari's own AutoFill stays on and its web developer tools stay off. After turning it on, quit and reopen them, and run `rake install` again.
 
 After that, apply new settings or apps by running `rake install` in this repo.
 It only installs what's missing; upgrading is a separate, deliberate `brew upgrade`.

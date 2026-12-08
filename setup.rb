@@ -64,7 +64,7 @@ module Setup
     CapsLockToControl.new(home_dir: home_dir).apply
     ChromeExtensions.new(home_dir: home_dir).apply
     OnePasswordAutoFill.new.apply
-    SafariAutoFill.new(home_dir: home_dir).apply
+    SafariSettings.new(home_dir: home_dir).apply
     ITerm2Prefs.new(home_dir: home_dir).apply
     TerminalCloseOnExit.new.apply
     HerokuCompletions.new(home_dir: home_dir).apply
@@ -731,13 +731,33 @@ module Setup
     end
   end
 
-  # Turns off Safari's own AutoFill (Safari → Settings → AutoFill); 1Password
-  # fills instead. Safari keeps its settings in its container, which a terminal
-  # can reach only with Full Disk Access.
-  class SafariAutoFill
+  # Turns off Safari's own AutoFill (Safari → Settings → AutoFill), so 1Password
+  # fills instead, and turns on its web developer tools (Safari → Settings →
+  # Advanced → Show features for web developers). Safari keeps its settings in
+  # its container, which a terminal can reach only with Full Disk Access.
+  class SafariSettings
     DOMAIN = "com.apple.Safari"
-    KEYS = %w[AutoFillPasswords AutoFillCreditCardData AutoFillFromAddressBook AutoFillMiscellaneousForms].freeze
-    MANUAL = "Safari → Settings → AutoFill"
+    Group = Data.define(:keys, :value, :done, :fail, :manual)
+    GROUPS = [
+      Group.new(
+        keys: %w[AutoFillPasswords AutoFillCreditCardData AutoFillFromAddressBook AutoFillMiscellaneousForms],
+        value: false,
+        done: "Safari's AutoFill is off; 1Password fills instead",
+        fail: "Couldn't turn off Safari's AutoFill",
+        manual: "turn it off under Safari → Settings → AutoFill"
+      ),
+      Group.new(
+        keys: %w[
+          IncludeDevelopMenu
+          WebKitDeveloperExtrasEnabledPreferenceKey
+          com.apple.Safari.ContentPageGroupIdentifier.WebKit2DeveloperExtrasEnabled
+        ],
+        value: true,
+        done: "Safari's web developer tools are on",
+        fail: "Couldn't turn on Safari's web developer tools",
+        manual: "turn on Show features for web developers under Safari → Settings → Advanced"
+      )
+    ].freeze
 
     def initialize(home_dir:, host: RbConfig::CONFIG["host"], shell: Shell.new)
       @prefs = Pathname(home_dir).join("Library", "Containers", DOMAIN, "Data", "Library", "Preferences")
@@ -749,20 +769,31 @@ module Setup
       return unless @mac_os
 
       unless reachable?
-        return Report.todo("Your terminal needs Full Disk Access to turn off Safari's AutoFill; turn it off under #{MANUAL}")
+        manual = GROUPS.map(&:manual).join(", and ")
+        return Report.todo("Your terminal needs Full Disk Access to change Safari's settings; #{manual}")
       end
 
-      on = KEYS.reject { |key| @shell.capture("defaults", "read", DOMAIN, key).strip == "0" }
-      return if on.empty?
-
-      written = on.all? { |key| @shell.run("defaults", "write", DOMAIN, key, "-bool", "false", err: File::NULL) }
-      return Report.failed("Couldn't turn off Safari's AutoFill; turn it off under #{MANUAL}") unless written
-
-      puts "✅ Safari's AutoFill is off; 1Password fills instead"
-      Report.todo("Quit Safari (⌘Q) and reopen it so its AutoFill stays off") if running?
+      changed = GROUPS.select { |group| apply_group(group) }
+      Report.todo("Quit Safari (⌘Q) and reopen it so its new settings stick") if changed.any? && running?
     end
 
     private
+
+    # True when it changed something.
+    def apply_group(group)
+      want = group.value ? "1" : "0"
+      off = group.keys.reject { |key| @shell.capture("defaults", "read", DOMAIN, key).strip == want }
+      return false if off.empty?
+
+      written = off.all? { |key| @shell.run("defaults", "write", DOMAIN, key, "-bool", group.value.to_s, err: File::NULL) }
+      unless written
+        Report.failed("#{group.fail}; #{group.manual}")
+        return false
+      end
+
+      puts "✅ #{group.done}"
+      true
+    end
 
     # Readable only with Full Disk Access (or before Safari has ever run).
     def reachable?
