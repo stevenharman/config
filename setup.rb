@@ -376,10 +376,15 @@ module Setup
       @shell.capture("defaults", "read", setting.domain, setting.key).strip
     end
 
-    # System Events switches immediately; `defaults write` alone waits for the next login.
+    # Always Dark, never Auto: with Auto on, the Mac reads as Dark at night but
+    # turns light by day, so clear Auto too. System Events switches immediately;
+    # `defaults write` alone waits for the next login.
     def dark_mode
-      return if @shell.capture("defaults", "read", "-g", "AppleInterfaceStyle").strip == "Dark"
+      auto = @shell.capture("defaults", "read", "-g", "AppleInterfaceStyleSwitchesAutomatically").strip == "1"
+      dark = @shell.capture("defaults", "read", "-g", "AppleInterfaceStyle").strip == "Dark"
+      return if dark && !auto
 
+      @shell.run("defaults", "delete", "-g", "AppleInterfaceStyleSwitchesAutomatically") if auto
       @shell.run("osascript", "-e",
         'tell application "System Events" to tell appearance preferences to set dark mode to true')
     end
