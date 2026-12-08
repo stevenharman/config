@@ -860,7 +860,9 @@ module Setup
     MATCH_ALL = "Match all"
     BLOCK_PATTERN = /^\s*(Host|Match)\s/i
     EVERY_HOST_PATTERN = /^\s*(Host\s+\*|Match\s+all)\s*$/i
-    TEMPLATE = <<~CONFIG
+    MATCH_ALL_NOTE = "# Ends any Host block above, so common_config applies to every host."
+    TAIL = "#{MATCH_ALL_NOTE}\n#{MATCH_ALL}\n#{INCLUDE}\n"
+    TEMPLATE = <<~CONFIG + TAIL
       # Put host-specific entries above the Include below.
       # SSH uses the first value it finds for each setting, so anything here
       # wins over the shared defaults in common_config. For example:
@@ -871,7 +873,6 @@ module Setup
       #   PasswordAuthentication yes
       #   PubkeyAuthentication no
 
-      #{INCLUDE}
     CONFIG
     GITHUB_KEY = "github_id.pub"
     OLD_GITHUB_KEY = "github_id_ed25519.pub"
@@ -896,7 +897,7 @@ module Setup
         free_include(contents)
       else
         separator = contents.end_with?("\n") ? "\n" : "\n\n"
-        @config.write("#{contents}#{separator}#{MATCH_ALL}\n#{INCLUDE}\n")
+        @config.write("#{contents}#{separator}#{TAIL}")
       end
     end
 
@@ -920,7 +921,7 @@ module Setup
       block = lines[0...at].reverse.find { |line| line.match?(BLOCK_PATTERN) }
       return if block.nil? || block.match?(EVERY_HOST_PATTERN)
 
-      lines.insert(at, "#{MATCH_ALL}\n")
+      lines.insert(at, "#{MATCH_ALL_NOTE}\n", "#{MATCH_ALL}\n")
       @config.write(lines.join)
     end
   end

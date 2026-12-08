@@ -18,10 +18,10 @@ class SshConfigTest < Minitest::Test
     assert_equal Setup::SshConfig::TEMPLATE, @config.read
   end
 
-  def test_template_shows_a_masked_example_and_ends_with_the_include
+  def test_template_shows_a_masked_example_and_ends_with_match_all_and_the_include
     lines = Setup::SshConfig::TEMPLATE.lines.map(&:chomp)
 
-    assert_equal "Include common_config", lines.last
+    assert_equal ["# Ends any Host block above, so common_config applies to every host.", "Match all", "Include common_config"], lines.last(3)
     assert_includes lines, "#   HostName nas.example.ts.net"
     assert lines.grep(/HostName/).all? { |l| l.start_with?("#") }
   end
@@ -32,7 +32,7 @@ class SshConfigTest < Minitest::Test
 
     ensure_include
 
-    assert_equal "#{original}\nMatch all\nInclude common_config\n", @config.read
+    assert_equal "#{original}\n# Ends any Host block above, so common_config applies to every host.\nMatch all\nInclude common_config\n", @config.read
   end
 
   # An Include under a Host block applies only to that host. Match all ends
@@ -42,7 +42,7 @@ class SshConfigTest < Minitest::Test
 
     ensure_include
 
-    assert_equal "Host nas\n  Port 8022\n\nMatch all\nInclude common_config\n\nHost *\n  AddKeysToAgent yes\n", @config.read
+    assert_equal "Host nas\n  Port 8022\n\n# Ends any Host block above, so common_config applies to every host.\nMatch all\nInclude common_config\n\nHost *\n  AddKeysToAgent yes\n", @config.read
   end
 
   def test_leaves_an_include_that_already_applies_everywhere
